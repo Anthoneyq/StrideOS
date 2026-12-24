@@ -92,8 +92,8 @@ if(engine){
 check(/teamCalendarHTML\(DB\.athletes\|\|\[\],rows\.workouts,rows\.racePlans\)/.test(html),'coach queue does not render race plans on the team calendar');
 check(/seasonBoardHTML\(DB\.athletes\|\|\[\],rows\.racePlans\)/.test(html),'coach queue does not render the 12-week season board');
 check(/role="region" aria-label="Team training calendar/.test(html),'calendar lacks a labeled scroll region');
-check(/Past prescriptions without completion evidence stay labeled unknown/.test(html),'calendar interpretation boundary is missing');
-check(/This is schedule context—not selection, readiness, availability, or meet priority/.test(html),'season interpretation boundary is missing');
+check(/“Nothing logged” does not mean missed/.test(html),'calendar interpretation boundary is missing');
+check(/It does not say who is selected or ready/.test(html),'season interpretation boundary is missing');
 check(/function openSeasonRacePlan\(encodedPlanKey\)/.test(html),'season meet cannot open its represented Race Command plan');
 check(/function openWorkoutForm\(workoutId,presetDate\)/.test(html),'calendar cannot prefill a scheduled date');
 check(/if\(currentScreen==='online'\) renderOnlineCoach\(\)/.test(html),'saving from calendar does not refresh the calendar');

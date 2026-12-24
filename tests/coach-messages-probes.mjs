@@ -68,8 +68,8 @@ eq(merged.length,1,'local and remote versions were duplicated');
 eq(merged[0].subject,'Offline edit','newer device-only edit was hidden by stale cloud data');
 eq(merged[0].cloudState,'device_only','offline edit falsely remained synced');
 
-ok(/Publishing makes this available inside the athlete’s STRIDE portal\. It does not mean email, SMS, push notification, or guaranteed delivery\./.test(html),'composer lacks explicit delivery boundary');
-ok(/Published means available in the athlete portal—not email, SMS, push, or guaranteed delivery\./.test(html),'coach message center lacks delivery boundary');
+ok(/Your athlete sees this when they open STRIDE\. No email, text or push is sent\./.test(html),'composer lacks explicit delivery boundary');
+ok(/Athletes see published messages when they open STRIDE\. No email, text or push is sent\./.test(html),'coach message center lacks delivery boundary');
 ok(/Saved on this device only — not available to the athlete/.test(html),'cloud failure does not prevent a false publish claim');
 ok(/message\.status==='published'&&message\.cloudState==='synced'/.test(html),'athlete inbox can expose device-only or draft messages');
 ok(/markCoachMessageRead/.test(html),'athlete cannot explicitly acknowledge a message');
@@ -94,7 +94,7 @@ ok(/'coach_messages'[\s\S]*from public\.coach_messages cm where cm\.coach_id = a
 ok(/'athlete_checkins'[\s\S]*'training_plan_templates'[\s\S]*'race_plans'/.test(migration),'account export omits Online Coach OS records');
 ok(/coach messages, plans &amp; predictions/.test(html),'privacy UI does not disclose the expanded export');
 ok(/if\(onlineCoachState\.status==='idle'\|\|onlineCoachState\.ownerId!==sbUser\.id\) loadOnlineCoachState\(false\)/.test(html),'athlete inbox never loads remote coach messages');
-ok(/this is not proof that your coach has not published a message/.test(html),'athlete cloud failure becomes a false empty inbox');
+ok(/a new message from your coach may be missing/.test(html),'athlete cloud failure becomes a false empty inbox');
 
 // A read receipt is persisted only AFTER mark_coach_message_read succeeds:
 // the RPC call must appear before the local write, and the failure path must

@@ -63,7 +63,7 @@ saveDB = function(){}; toast = function(){}; sbSubscription = { tier:'pro', hasP
 const out = id => String(__store[id] ? __store[id].innerHTML : '');
 const probe=(label,fn)=>{ try{ fn(); __res.push(['OK   ',label,'']); }catch(e){ __res.push(['FAIL ',label,(e&&e.message)||String(e)]); } };
 
-probe('renderRoster shows filter bar + athletes', ()=>{ renderRoster(); const h=out('ro-body'); if(!/Find an athlete/.test(h)) throw new Error('no filter bar'); if(!/Riley Chen/.test(h)) throw new Error('no athlete'); });
+probe('renderRoster shows filter bar + athletes', ()=>{ renderRoster(); const h=out('ro-body'); if(!/Search name/.test(h)) throw new Error('no filter bar'); if(!/Riley Chen/.test(h)) throw new Error('no athlete'); });
 probe('filter: name search narrows', ()=>{ setRosterFilter('q','dana'); const h=out('ro-list'); if(!/Dana Ruiz/.test(h)||/Riley Chen/.test(h)) throw new Error('did not narrow'); });
 probe('filter: sex', ()=>{ setRosterFilter('q',''); setRosterFilter('sex','F'); const h=out('ro-list'); if(/Dana Ruiz/.test(h)) throw new Error('male not excluded'); if(!/Jo Ellis/.test(h)) throw new Error('female missing'); });
 probe('filter: event family', ()=>{ setRosterFilter('sex',''); setRosterFilter('group','Distance'); const h=out('ro-list'); if(!/Riley Chen/.test(h)||/Jo Ellis/.test(h)) throw new Error('family filter wrong'); });
@@ -80,15 +80,15 @@ probe('roster: a dateless PR is surfaced, not silently costing confidence', ()=>
   if(!/no date/i.test(h)) throw new Error('dateless PR not surfaced');
   if(!/Riley Chen/.test(h)) throw new Error('does not name who to fix');
   a.raceDate = keep; renderRoster();
-  if(/CONFIDENCE COST/.test(out('ro-body'))) throw new Error('banner persists once every PR has a date');
+  if(/(has|have) no date/.test(out('ro-body'))) throw new Error('banner persists once every PR has a date');
   sbUser=null; });
 
-probe('renderCompare full render', ()=>{ renderCompare(); const h=out('cp-body'); ['Pick up to 3','Side by side','Leveled to one distance','Event by event','Range curve'].forEach(s=>{ if(h.indexOf(s)<0) throw new Error('missing: '+s); }); });
+probe('renderCompare full render', ()=>{ renderCompare(); const h=out('cp-body'); ['Pick up to 3','Side by side','All at the same distance','Event by event','Pace by distance'].forEach(s=>{ if(h.indexOf(s)<0) throw new Error('missing: '+s); }); });
 probe('compare: 3 athletes selected by default', ()=>{ const h=out('cp-body'); const n=['Riley Chen','Dana Ruiz','Jo Ellis','Sam Park'].filter(x=>h.indexOf('>'+x)>=0||h.indexOf(x)>=0).length; if(compareState.ids.filter(Boolean).length!==3) throw new Error('slots='+JSON.stringify(compareState.ids)); });
-probe('compare: leveled table ranks', ()=>{ const h=out('cp-body'); if(!/OBSERVED|FORECAST/.test(h)) throw new Error('no basis badges'); });
+probe('compare: leveled table ranks', ()=>{ const h=out('cp-body'); if(!/REAL TIME|FORECAST/.test(h)) throw new Error('no basis badges'); });
 probe('compare: retarget distance', ()=>{ setCompareTarget(1600); const h=out('cp-body'); if(!/At 1600m/.test(h)) throw new Error('target not applied'); });
 probe('compare: slot swap dedupes', ()=>{ setCompareSlot(1, compareState.ids[0]); if(new Set(compareState.ids.filter(Boolean)).size !== compareState.ids.filter(Boolean).length) throw new Error('duplicate athlete allowed'); });
-probe('compare: needs 2', ()=>{ setCompareSlot(0,''); setCompareSlot(1,''); setCompareSlot(2,''); const h=out('cp-body'); if(!/Select at least 2/.test(h)) throw new Error('should ask for 2'); });
+probe('compare: needs 2', ()=>{ setCompareSlot(0,''); setCompareSlot(1,''); setCompareSlot(2,''); const h=out('cp-body'); if(!/Pick at least two athletes/.test(h)) throw new Error('should ask for 2'); });
 probe('compare: SVG curve renders', ()=>{ compareState={ids:[DB.athletes[0].id,DB.athletes[1].id,''],targetM:null}; renderCompare(); const h=out('cp-body'); if(!/<svg/.test(h)) throw new Error('no svg'); if(!/<path d="M/.test(h)) throw new Error('no line path'); });
 
 // The front-door answer to the first objection a high-school program raises.
@@ -100,11 +100,11 @@ probe('home: data promise answers ads / selling / deletion / minors', ()=>{ sbUs
 probe('home: the promise is not shown to a signed-in coach', ()=>{ sbUser={id:'c1'}; renderHome(); const h=out('home-body');
   if(/home-datapromise/.test(h)) throw new Error('shown when signed in'); sbUser=null; });
 
-probe('overview: athlete picker present', ()=>{ renderOverview(); const h=out('ov-body'); if(!/ov-athlete-picker/.test(h)) throw new Error('no picker select'); if(!/Compare athletes/.test(h)) throw new Error('no compare button'); });
+probe('overview: athlete picker present', ()=>{ renderOverview(); updateAthleteContextNav(); const h=athletePickerOptionsHtml(); if(!/Riley Chen/.test(h)) throw new Error('no picker options'); });
 probe('overview: one graph includes every roster athlete', ()=>{ renderOverview(); const h=out('ov-body');
   if(!/Roster Event Map/.test(h)) throw new Error('no roster map');
   DB.athletes.forEach(a=>{ if(!h.includes(a.name)) throw new Error('map missing '+a.name); });
-  if(!/No primary mark/.test(h)) throw new Error('athlete without a usable mark disappeared');
+  if(!/No race yet/.test(h)) throw new Error('athlete without a usable mark disappeared');
   if(!/not a readiness or talent ranking/.test(h)) throw new Error('map lacks interpretation boundary');
 });
 probe('roster map: sorts by event distance then time', ()=>{
@@ -115,13 +115,13 @@ probe('roster map: sorts by event distance then time', ()=>{
 });
 probe('selectAthleteInPlace switches', ()=>{ currentScreen='overview'; selectAthleteInPlace(DB.athletes[1].id); if(!A || A.name!=='Dana Ruiz') throw new Error('active not switched: '+(A&&A.name)); A=DB.athletes[0]; DB.activeAthleteId=A.id; });
 
-probe('profile: known event shows its own demands', ()=>{ A=DB.athletes[0]; renderProfile(); const h=out('pr-body'); if(!/Event Demands · 5K/.test(h)) throw new Error('not 5K'); if(/closest supported event/.test(h)) throw new Error('unexpected substitution notice'); });
-probe('profile: unknown event is honest, not silent 800m', ()=>{ A=DB.athletes[2]; renderProfile(); const h=out('pr-body'); if(/Event Demands · 800m/.test(h) && !/closest supported event/.test(h)) throw new Error('silent 800m fallback'); if(!/No primary event set|closest supported event/.test(h)) throw new Error('no honest state'); });
-probe('overview energy panel: no silent 800m', ()=>{ sbRole='athlete'; A=DB.athletes[2]; renderOverview(); const h=out('ov-body'); if(/Energy System Profile · 800m/.test(h) && !/closest supported event/.test(h)) throw new Error('silent 800m fallback'); sbRole=null; });
+probe('profile: known event shows its own demands', ()=>{ A=DB.athletes[0]; renderProfile(); const h=out('pr-body'); if(!/What the 5K takes/.test(h)) throw new Error('not 5K'); if(/closest supported event/.test(h)) throw new Error('unexpected substitution notice'); });
+probe('profile: unknown event is honest, not silent 800m', ()=>{ A=DB.athletes[2]; renderProfile(); const h=out('pr-body'); if(/What the 800m takes/.test(h) && !/closest supported event/.test(h)) throw new Error('silent 800m fallback'); if(!/No primary event set|closest supported event/.test(h)) throw new Error('no honest state'); });
+probe('overview energy panel: no silent 800m', ()=>{ sbRole='athlete'; A=DB.athletes[2]; renderOverview(); const h=out('ov-body'); if(/Where your 800m energy comes from/.test(h) && !/closest supported event/.test(h)) throw new Error('silent 800m fallback'); sbRole=null; });
 
-probe('predict renders for a merged athlete', ()=>{ A=DB.athletes[0]; renderPredict(); const h=out('pd-body'); if(/Enter a valid race result/.test(h)) throw new Error('empty state'); if(!/Race Predictions/.test(h)) throw new Error('no predictions'); });
-probe('performance curve renders for a merged athlete', ()=>{ renderMultiEvent(); const h=out('me-body'); if(/Need at least 2 race results/.test(h)) throw new Error('empty state'); if(!/Performance Curve/.test(h)) throw new Error('no curve'); });
-probe('event fit is not 400/800 for a 5K runner', ()=>{ const h=out('me-body'); const m=h.match(/Strongest Distance<\\/p>\\s*<p[^>]*>([^<]+)</); const best=m?m[1].trim():'?'; if(['400m','800m'].includes(best)) throw new Error('classified as '+best); __res.push(['note ','strongest distance = '+best,'']); });
+probe('predict renders for a merged athlete', ()=>{ A=DB.athletes[0]; renderPredict(); const h=out('pd-body'); if(/Add a race time to see forecasts/.test(h)) throw new Error('empty state'); if(!/could run now/.test(h)) throw new Error('no predictions'); });
+probe('performance curve renders for a merged athlete', ()=>{ renderMultiEvent(); const h=out('me-body'); if(/Add a second race distance/.test(h)) throw new Error('empty state'); if(!/Performance curve chart/.test(h)) throw new Error('no curve'); });
+probe('event fit is not 400/800 for a 5K runner', ()=>{ const h=out('me-body'); const m=h.match(/Best event<\\/p>\\s*<p[^>]*>([^<]+)</); const best=m?m[1].trim():'?'; if(['400m','800m'].includes(best)) throw new Error('classified as '+best); __res.push(['note ','strongest distance = '+best,'']); });
 probe('predict empty-state athlete still safe', ()=>{ A=DB.athletes[2]; renderPredict(); renderMultiEvent(); renderOverview(); });
 
 // ── CONSENSUS CURVE (2026-08-10) ──
@@ -131,16 +131,16 @@ probe('predict empty-state athlete still safe', ()=>{ A=DB.athletes[2]; renderPr
 // verdict now come from the leave-one-out median of the athlete's OWN marks.
 probe('consensus: elite 5K athlete is not all-red at shorter events', ()=>{
   A=DB.athletes[0]; renderMultiEvent(); const h=out('me-body');
-  const gaps=(h.match(/>GAP</g)||[]).length;
-  if(gaps>=4) throw new Error('most events still read GAP ('+gaps+') — anchor tilt not fixed');
-  if(!/PRIMARY/.test(h)) throw new Error('primary event has no verdict row of its own'); });
+  const gaps=(h.match(/>FAR BEHIND</g)||[]).length;
+  if(gaps>=4) throw new Error('most events still read FAR BEHIND ('+gaps+') — anchor tilt not fixed');
+  if(!/MAIN EVENT/.test(h)) throw new Error('primary event has no verdict row of its own'); });
 probe('consensus: a weak primary 5K on a speed athlete reads as the gap it is', ()=>{
   const mk2=(o)=>Object.assign({id:'x_'+Math.random().toString(36).slice(2), secondaryEvents:[], additionalPRs:{}, guardrail:null, weeklyMileage:null, trainingAge:2, raceDate:'2026-05-01', age:'', sex:'F', grade:'JR'}, o);
   const spr=mk2({name:'Chachi Fixture',primaryEvent:'5K',raceDistance:'5K',raceDistanceM:5000,raceTime:'17:20.0',additionalPRs:{'200m':'25.94','400m':'57.30','1600m':'4:42.0','3200m':'10:24.9'}});
   DB.athletes.push(spr); A=spr; renderMultiEvent(); const h=out('me-body');
-  const row=h.split('<tr>').find(r=>/5K/.test(r)&&/PRIMARY/.test(r));
+  const row=h.split('<tr>').find(r=>/5K/.test(r)&&/MAIN EVENT/.test(r));
   if(!row) throw new Error('no primary 5K row');
-  if(!/DEVELOPMENT|GAP/.test(row)) throw new Error('slow primary 5K not flagged as development/gap');
+  if(!/>(FAR )?BEHIND</.test(row)) throw new Error('slow primary 5K not flagged as development/gap');
   DB.athletes.pop(); A=DB.athletes[0]; });
 probe('consensus: curve line hugs the marks (dots not systematically above line)', ()=>{
   A=DB.athletes[0]; const prs=collectAllPRs(A);
@@ -148,7 +148,7 @@ probe('consensus: curve line hugs the marks (dots not systematically above line)
   prs.forEach(p=>{ const cons=consensusForecastAt(prs, p.distM, A, {leaveOneOut:true}); if(!cons) return; if(p.sec<cons) above++; else below++; });
   if(above===prs.length||below===prs.length) throw new Error('every dot on one side of its consensus — median fit broken ('+above+'/'+below+')'); });
 
-probe('duplicate repair: banner hidden when roster is clean', ()=>{ renderRoster(); if(/MERGE AVAILABLE/.test(out('ro-body'))) throw new Error('banner shown on a clean roster'); });
+probe('duplicate repair: banner hidden when roster is clean', ()=>{ renderRoster(); if(/Review the merge/.test(out('ro-body'))) throw new Error('banner shown on a clean roster'); });
 probe('duplicate repair: detects a one-row-per-race roster', ()=>{
   const dup = (ev, distM, t, date, created) => mk({name:'Elizabeth Leachman',sex:'F',grade:'FR',primaryEvent:ev,raceDistance:ev,raceDistanceM:distM,raceTime:t,raceDate:date,createdAt:created,updatedAt:created});
   DB.athletes = DB.athletes.concat([
@@ -162,7 +162,7 @@ probe('duplicate repair: detects a one-row-per-race roster', ()=>{
   DB.athletes[DB.athletes.length-1].grade = 'JR';
   renderRoster();
   const h = out('ro-body');
-  if(!/MERGE AVAILABLE/.test(h)) throw new Error('banner not shown');
+  if(!/Review the merge/.test(h)) throw new Error('banner not shown');
   if(!/6 roster entries look like 1 athlete/.test(h)) throw new Error('wrong counts in the merge banner');
 });
 probe('duplicate repair: preview shows the merged result', ()=>{ showDuplicateRepairPreview(); const h=out('ro-body'); if(!/NOTHING APPLIED YET/.test(h)) throw new Error('no preview'); if(!/6 → 1/.test(h)) throw new Error('entry count missing'); if(!/15:25.27/.test(h)) throw new Error('fastest 5K not chosen as primary'); });
@@ -189,8 +189,8 @@ probe('duplicate repair: apply keeps every mark', ()=>{
   if(DB.activeAthleteId !== survivorId) throw new Error('active athlete orphaned');
   if(DB.athletes.filter(a=>a.name==='Riley Chen').length !== 1) throw new Error('a singleton was touched');
 });
-probe('duplicate repair: banner clears after merging', ()=>{ renderRoster(); if(/MERGE AVAILABLE/.test(out('ro-body'))) throw new Error('banner still shown'); });
-probe('duplicate repair: merged athlete now renders forecasts + curve', ()=>{ A = DB.athletes.find(a=>a.name==='Elizabeth Leachman'); renderPredict(); renderMultiEvent(); if(/Enter a valid race result/.test(out('pd-body'))) throw new Error('forecast still empty'); if(/Need at least 2 race results/.test(out('me-body'))) throw new Error('curve still empty'); });
+probe('duplicate repair: banner clears after merging', ()=>{ renderRoster(); if(/Review the merge/.test(out('ro-body'))) throw new Error('banner still shown'); });
+probe('duplicate repair: merged athlete now renders forecasts + curve', ()=>{ A = DB.athletes.find(a=>a.name==='Elizabeth Leachman'); renderPredict(); renderMultiEvent(); if(/Add a race time to see forecasts/.test(out('pd-body'))) throw new Error('forecast still empty'); if(/Add a second race distance/.test(out('me-body'))) throw new Error('curve still empty'); });
 
 // ── ATHLETE-CONTEXT BAR VISIBILITY (behavioral) ──────────────────────────
 // The per-athlete tools (Performance Curve, Race Forecasts, Training Paces,

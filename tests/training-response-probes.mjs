@@ -41,5 +41,5 @@ ok(!JSON.stringify(model).match(/adherence|readiness|fatigue|injury|recommendati
 ok(/trainingResponseLedgerHTML\(DB\.athletes\|\|\[\],rows\.workouts,rows\.checkIns\)/.test(html),'Online Coach does not render the response ledger');
 ok(/role="region" aria-label="Six-week training response ledger"/.test(html),'response ledger lacks an accessible scroll region');
 ok(/does not calculate adherence, readiness, fatigue, injury risk, or a training recommendation/.test(html),'response boundary is missing');
-ok(/Unrepresented training remains unknown/.test(html),'unrepresented activity boundary is missing');
+ok(/Training nobody logged is not shown/.test(html),'unrepresented activity boundary is missing');
 console.log(`training response probes ok — ${assertions} assertions`);

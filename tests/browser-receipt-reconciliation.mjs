@@ -196,7 +196,7 @@ try {
   const blockedState = await evaluate(send, `
     return { toast: document.getElementById('toast').textContent, updates: window.__updates.length };
   `);
-  check("evidence edit toasts undo-first", /undo the link in Reconcile/i.test(blockedState.toast), blockedState.toast);
+  check("evidence edit toasts undo-first", /undo the match under Imported workouts/i.test(blockedState.toast), blockedState.toast);
   check("no update reached the server", blockedState.updates === 0, String(blockedState.updates));
 
   console.log("linked plan: prescription edit passes, evidence preserved");

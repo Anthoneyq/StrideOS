@@ -22,11 +22,12 @@ for (const route of ['overview', 'roster', 'eventfit']) {
 
 // PER-ATHLETE analysis stays contextual (the athlete bar). Roster-level tools
 // (import, squads, lineup, proof, raceshape) moved BACK into the sidebar on
-// 2026-08-10 — Anthoney could not find them after the slim-nav reorg.
-for (const route of ['brief', 'xc', 'predict', 'multievent', 'profile', 'workouts', 'methodology', 'edit']) {
+// 2026-08-10 — Anthoney could not find them after the slim-nav reorg. Coach
+// Brief and Race Plan joined them 2026-12-23, in groups: Team, Race day, Tools.
+for (const route of ['predict', 'multievent', 'profile', 'workouts', 'methodology', 'edit']) {
   assert.doesNotMatch(primaryNav, new RegExp(`data-s="${route}"`), `${route} must be contextual`);
 }
-for (const route of ['import', 'squads', 'lineup', 'proof', 'raceshape', 'paces']) {
+for (const route of ['online', 'programs', 'brief', 'xc', 'import', 'squads', 'lineup', 'meetscorer', 'proof', 'raceshape', 'paces']) {
   assert.match(primaryNav, new RegExp(`data-s="${route}"`), `${route} must be findable in the sidebar`);
 }
 
@@ -66,8 +67,7 @@ assert.match(html, /if\(currentScreen === 'home'\)\{\s*goTo\('overview', null\);
 assert.match(html, /function switchAthlete\(id\)[\s\S]*?goTo\(athleteDecisionScreen\(A\),null\);/);
 assert.match(html, /function athleteDecisionScreen\(athlete\)/);
 assert.doesNotMatch(html, /Event <em>Profile<\/em>/);
-assert.match(html, /onclick="goTo\('xc',null\)"[^>]*>[\s\S]*?Race Command →/,
-  'Team IQ exposes the contextual race-planning route');
-assert.match(workspaceIds, /'xc'/, 'Race Command belongs to the authenticated workspace');
+assert.match(primaryNav, /data-s="xc"[\s\S]*?Race Plan/, 'the race-planning route is named in the sidebar');
+assert.match(workspaceIds, /'xc'/, 'Race Plan belongs to the authenticated workspace');
 
 console.log('navigation flow probes ok — 33 assertions');

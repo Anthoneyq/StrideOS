@@ -300,7 +300,7 @@ ok(good.trainingAges.some(([n, v]) => n === 'Riley Chen' && v === 5),
    'the merge derives years training from the span of the group (2021→2026 = 5): ' + JSON.stringify(good.trainingAges));
 ok(!/\$\{\(a\.trainingAge\|\|0\)\.toFixed\(1\)\}yr/.test(html),
    'the roster card no longer prints an unknown training age as the fact "0.0yr"');
-ok(/yrs not set/.test(html) && /years training not set/.test(html),
+ok((html.match(/years training not set/g) || []).length >= 2,
    'an unknown training age reads as not set, on both the card and the hero');
 
 // The repair for a roster ALREADY merged at 0: derive from archived seasons.

@@ -446,7 +446,7 @@ ok(/collectAllPRs\(temp\)/.test(ledgerSrc),
 // distances), so "more data helps" was partly just "these athletes are easier".
 // The matched re-analysis in moat_backtest.js §6d killed the 3-PR claim
 // entirely. These probes stop the copy drifting back.
-const importPanel = html.slice(html.indexOf('What to include — and what each column buys you'),
+const importPanel = html.slice(html.indexOf('What to put in the file, and why it helps'),
   html.indexOf('From Google Sheets:'));
 ok(importPanel.length > 500, "import guidance panel found");
 
