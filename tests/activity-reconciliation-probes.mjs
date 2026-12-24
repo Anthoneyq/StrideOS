@@ -82,16 +82,16 @@ ok(/reconciliation provenance can only change through the reconciliation actions
 eq((migration.match(/set_config\('stride\.reconciliation_rpc', '1', true\)/g)||[]).length,4,'every reconciliation RPC must mark its transaction for the provenance guard');
 ok(/current_setting\('stride\.reconciliation_rpc', true\)/.test(migration),'the guard does not read the transaction-local RPC marker');
 const saveWorkoutSource=extractFn('saveWorkout');
-ok(/existingWorkout\.completion_workout_id/.test(saveWorkoutSource)&&/undo the link in Reconcile before editing them/.test(saveWorkoutSource),'the workout form lets a coach edit linked completion evidence');
+ok(/existingWorkout\.completion_workout_id/.test(saveWorkoutSource)&&/undo the match under Imported workouts before editing them/.test(saveWorkoutSource),'the workout form lets a coach edit linked completion evidence');
 ok(/row\.total_distance_m = existingWorkout\.total_distance_m/.test(saveWorkoutSource),'an unchanged linked-plan save can still clobber derived completion fields');
 eq((migration.match(/revoke execute on function public\./g)||[]).length,4,'anonymous execution is revoked for every reconciliation RPC');
 
 ok(!/reconciliation_status\s*:/.test(syncFn),'Strava resync does not reopen a resolved activity');
 ok(!/reconciliation_status\s*:/.test(callbackFn),'OAuth callback upsert does not reopen a resolved activity');
-ok(/Same-day and cross-provider matches are suggestions only/.test(html),'UI states the coach-reviewed evidence boundary');
+ok(/Matches are suggestions\. Nothing changes until you confirm it/.test(html),'UI states the coach-reviewed evidence boundary');
 ok(/This is not proof that the inbox is clear/.test(html),'load failure cannot masquerade as a clear inbox');
 ok(/Undo remains available/.test(html)&&/returned to review/.test(html),'resolution actions are visibly reversible');
-ok(/completion_workout_id/.test(html)&&/Undo the linked activity in Activity Inbox before deleting this plan/.test(html),'linked plan deletion is guarded');
+ok(/completion_workout_id/.test(html)&&/Undo the match under Imported workouts before deleting this plan/.test(html),'linked plan deletion is guarded');
 ok(/STRAVA DIRECT/.test(html)&&/STRAVA CSV/.test(html)&&/GARMIN CSV/.test(html),'training log exposes provider provenance');
 
 console.log(`activity reconciliation probes ok — ${assertions} assertions`);

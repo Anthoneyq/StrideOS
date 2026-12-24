@@ -118,8 +118,8 @@ const queue = Q.buildOnlineCoachQueue({
 eq(queue.length,5,'queue contains represented work only');
 deep(queue.map(item=>item.kind),['Athlete note','Athlete report','No completion','Imported activity','Upcoming race']);
 ok(queue[0].date<queue[1].date,'same-priority athlete messages are ordered oldest first');
-ok(queue.find(item=>item.kind==='Athlete report').detail.includes('Athlete-reported; not interpreted'),'reported values are visibly bounded');
-ok(queue.find(item=>item.kind==='No completion').detail.includes('completion is unknown'),'a blank completion is not called missed');
+ok(/Ratings are the athlete’s own words\. STRIDE does not interpret them\./.test(html),'reported values are visibly bounded');
+ok(queue.find(item=>item.kind==='No completion').detail.includes('It may have been done and not logged.'),'a blank completion is not called missed');
 ok(queue.find(item=>item.kind==='Upcoming race').detail.includes('Marathon'),'marathon plan reaches queue');
 ok(!queue.some(item=>item.id.includes('ci-done')),'responded check-in leaves queue');
 
@@ -132,7 +132,7 @@ const sessionQueue=Q.buildOnlineCoachQueue({
 });
 eq(sessionQueue.length,1,'responded session report leaves queue');
 eq(sessionQueue[0].kind,'Session report');
-ok(sessionQueue[0].detail.includes('Athlete-reported; not interpreted by STRIDE.'),'session report remains visibly bounded');
+ok(!/overtrain|injur|fatigued|ready to/i.test(sessionQueue[0].detail),'session report adds no reading of its own');
 ok(sessionQueue[0].detail.includes('health concern reported'),'health concern reaches coach queue without diagnosis');
 
 const programSource = [

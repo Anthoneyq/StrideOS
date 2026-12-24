@@ -130,7 +130,7 @@ ok(/data-s="meetscorer"/.test(html),'coach navigation exposes Conference Scorer'
 ok(/id="meetscorer"[\s\S]*id="ms-body"/.test(html),'Conference Scorer screen exists');
 ok(/strideos_meet_scorer_v1_\$\{owner/.test(html),'scenario storage is account scoped');
 ok(/function clearDB\(\)[\s\S]*strideos_meet_scorer_v1_\$\{owner\}/.test(html),'local account wipe removes conference scenarios');
-ok(/does not fetch TFRRS or Cloud Training Systems/.test(html),'rendered data boundary is explicit');
+ok(/does not pull lists from TFRRS or Cloud Training Systems/.test(html),'rendered data boundary is explicit');
 ok(/Scenario points, not a readiness or final-result prediction/.test(html),'scenario output avoids readiness/final-result claims');
 ok(/location\.hostname === '127\.0\.0\.1'[\s\S]*location\.hostname === 'localhost'/.test(html),'visual preview is hard-limited to localhost');
 ok(/aria-label="Include \$\{esc\(row\.athlete\)\} in \$\{esc\(row\.event\)\}"/.test(html),'event assignment checkboxes have explicit accessible names');

@@ -411,7 +411,7 @@ if(E){
     wk('a', day(-2),  { total_distance_m: 40000 })
   ]);
   check(keys(spike).includes('load-spike'), 'signals: 100% distance jump raises the load signal');
-  check(/does not judge whether it was too much/i.test(
+  check(/can’t tell you if that was too much/i.test(
     (spike.find(s => s.key === 'load-spike') || {}).detail || ''),
     'signals: load signal reports the jump without judging the training decision');
   check(!keys(sig([{id:'a', name:'A'}], [
@@ -611,10 +611,10 @@ check(applyFn.indexOf('syncAthleteToSupabase') < applyFn.indexOf('meetHistoryRow
 // Copy and print output must lead with signals, not the retired framing.
 check(/'ATHLETE SIGNALS'/.test(html) && !/'REVIEW QUEUE'/.test(html),
   'clipboard output leads with Athlete signals and drops the REVIEW QUEUE framing');
-check(html.indexOf("'ATHLETE SIGNALS'") < html.indexOf("'ROSTER INPUTS'"),
-  'clipboard output orders signals above roster inputs');
+check(html.indexOf("'ATHLETE SIGNALS'") < html.indexOf("'PROFILES TO FINISH'"),
+  'clipboard output orders signals above profile housekeeping');
 check(/ps-section">Athlete signals/.test(html) &&
-      html.indexOf('ps-section">Athlete signals') < html.indexOf('ps-section">Roster inputs'),
+      html.indexOf('ps-section">Athlete signals') < html.indexOf('ps-section">Profiles to finish'),
   'print output leads with Athlete signals');
 
 // "All clear" is a claim about evidence, not an absence of output.
@@ -637,8 +637,8 @@ check(signalsAt > 0 && prioritiesAt > 0 && signalsAt < prioritiesAt,
   'Coach Brief renders athlete signals above the roster-input queue');
 check(/brief-panel-title">Athlete signals/.test(html),
   'Coach Brief has an Athlete signals panel');
-check(/brief-panel-title">Roster inputs<\/p><span class="brief-panel-tag">Housekeeping/.test(html),
-  'The data-hygiene list is labelled as housekeeping, not the lead');
+check(/brief-panel-title">Profiles to finish<\/p>/.test(html),
+  'The data-hygiene list is named as profile upkeep, not the lead');
 check(/does not infer fatigue, readiness, or injury risk/.test(html),
   'The signals panel carries its evidence disclaimer in the UI');
 check(html.indexOf('perceived_effort') > 0 && /select\([^)]*perceived_effort/.test(html),
