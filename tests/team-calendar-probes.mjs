@@ -33,6 +33,7 @@ function extractFn(name){
 let engine;
 try{
   engine=new Function([
+    extractFn('localCalendarISO'),
     extractFn('localIsoDate'),
     extractFn('isoDateAdd'),
     extractFn('mondayForIso'),

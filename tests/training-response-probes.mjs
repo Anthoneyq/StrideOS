@@ -6,7 +6,7 @@ let assertions=0;const ok=(value,message)=>{assertions++;assert.ok(value,message
 function block(source,start,open,close){let depth=0;for(let index=start;index<source.length;index++){if(source[index]===open)depth++;else if(source[index]===close&&--depth===0)return source.slice(start,index+1);}throw new Error(`unbalanced ${open}${close}`);}
 function fn(name){const at=html.indexOf(`function ${name}(`);assert.ok(at>=0,`missing ${name}`);const body=html.indexOf('{',html.indexOf(')',at));return html.slice(at,body)+block(html,body,'{','}');}
 const engine=new Function([
-  fn('localIsoDate'),fn('isoDateAdd'),fn('mondayForIso'),fn('normalizeCheckIn'),fn('workoutHasCompletion'),fn('workoutHasPrescription'),fn('teamCalendarWorkoutKey'),fn('trainingResponseModel'),'return {trainingResponseModel};'
+  fn('localCalendarISO'),fn('localIsoDate'),fn('isoDateAdd'),fn('mondayForIso'),fn('normalizeCheckIn'),fn('workoutHasCompletion'),fn('workoutHasPrescription'),fn('teamCalendarWorkoutKey'),fn('trainingResponseModel'),'return {trainingResponseModel};'
 ].join('\n'))();
 const athletes=[{id:'a1',supabaseId:'cloud-a1',name:'Avery'},{id:'a2',supabaseId:'cloud-a2',name:'Sofia'}];
 const workouts=[

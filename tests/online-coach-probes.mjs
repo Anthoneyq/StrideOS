@@ -58,6 +58,7 @@ function extractConst(name,open='[',close=']'){
 
 const queueSource = [
   extractConst('ACTIVITY_EVIDENCE_SOURCES'),
+  extractFn('localCalendarISO'),
   extractFn('localIsoDate'),
   extractFn('isoDateAdd'),
   extractFn('mondayForIso'),
@@ -141,6 +142,7 @@ const programSource = [
   extractFn('parseProgramSessionLines'),
   extractFn('normalizeProgramTemplate'),
   extractFn('programSourceRef'),
+  extractFn('localCalendarISO'),
   extractFn('localIsoDate'),
   extractFn('isoDateAdd'),
   extractFn('mondayForIso'),
@@ -184,6 +186,7 @@ eq(
 ok(P.buildProgramWorkoutRows(template,{id:'local-only'},'2026-08-06','coach-1').error,'cloud linkage is required before writes');
 
 const activitySource = [
+  extractFn('localCalendarISO'),
   extractFn('localIsoDate'),
   extractFn('parseCsvGrid'),
   extractFn('activityDurationSec'),

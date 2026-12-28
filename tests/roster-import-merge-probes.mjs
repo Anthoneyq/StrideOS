@@ -44,6 +44,7 @@ const source = [
   slice('const EVENT_PR_FIELDS = [', '];') + '];',
   slice('function autoDetectColumns(headers){', '\nfunction renderImportMapping'),
   slice('const GRADE_LADDER = {', '\nfunction _athleteNameKey'),
+  slice('function localCalendarISO(value){', '\nfunction localIsoDate'),
   slice('function _normEvent(v){', '\nfunction _normDate'),
   slice('function _normDate(v){', '\nfunction _plausibleImportTime'),
   slice('function _normSex(v){', '\n// Best-effort parse'),

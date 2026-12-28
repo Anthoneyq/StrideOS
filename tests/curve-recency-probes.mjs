@@ -31,6 +31,7 @@ const distSrc = 'const DIST = ' + extractBlock(html.indexOf('{', distAt), '{', '
 const src = [
   distSrc,
   extractFn('parseTime'),
+  extractFn('localCalendarISO'),
   extractFn('_daysSinceRace'),
   extractFn('prFreshness'),
   extractFn('_med'),

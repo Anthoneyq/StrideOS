@@ -3420,10 +3420,9 @@ function openWorkoutForm(workoutId,presetDate){
     return;
   }
   closeWorkoutForm();
-  // Local calendar date — toISOString() is UTC and defaults the form to
-  // TOMORROW every US evening (BUG-034), bucketing runs into next week.
-  const _n = new Date();
-  const today = `${_n.getFullYear()}-${String(_n.getMonth()+1).padStart(2,'0')}-${String(_n.getDate()).padStart(2,'0')}`;
+  // Local calendar date. toISOString() is UTC and defaults the form to
+  // tomorrow every US evening, which buckets the run into next week.
+  const today = localCalendarISO();
   const overlay = document.createElement('div');
   overlay.id = 'workoutFormOverlay';
   overlay.className = 'upgrade-overlay';
@@ -4153,7 +4152,7 @@ async function exportMyData(){
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = localCalendarISO();
     a.href = url; a.download = `strideos-data-${stamp}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -4846,9 +4845,11 @@ async function logPredictionSnapshot(athlete){
     if(sigs[athlete.id] === sig) return { ok: true, skipped: true, reason: 'duplicate_signature' };
 
     // Must anchor identically to the displayed forecast table (nearest observed
-    // PR per target) — this log exists to compare what the coach SAW against
+    // PR per target). This log exists to compare what the coach SAW against
     // eventual real results, so a divergent anchor poisons the calibration set.
-    const preds = forecastTargets().map(t => raceForecastForTarget(athlete, t, { fixedAnchor: nearestAnchorForTarget(athlete, t.distM) })).filter(r => r && !r.isObserved).map(r => {
+    // Forecasts the table withholds (too far from the athlete's races, or
+    // faster than the world record) are not logged.
+    const preds = forecastTargets().map(t => raceForecastForTarget(athlete, t, { fixedAnchor: nearestAnchorForTarget(athlete, t.distM) })).filter(r => r && !r.isObserved && forecastShown(r, athlete.sex)).map(r => {
       return {
         distM: r.distM,
         label: r.label,
@@ -5687,8 +5688,8 @@ function coachBriefDateState(raceDateISO, todayISO){
     const p = String(todayISO).slice(0,10).split('-').map(Number);
     todayUTC = Date.UTC(p[0], p[1] - 1, p[2]);
   } else {
-    const now = new Date();
-    todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const p = localCalendarISO().split('-').map(Number);
+    todayUTC = Date.UTC(p[0], p[1] - 1, p[2]);
   }
   const raceUTC = Date.UTC(race.getUTCFullYear(), race.getUTCMonth(), race.getUTCDate());
   const days = Math.round((todayUTC - raceUTC) / 86400000);
@@ -5706,8 +5707,8 @@ function coachBriefSignalRanges(todayISO){
     const p = String(todayISO).slice(0,10).split('-').map(Number);
     today = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
   } else {
-    const now = new Date();
-    today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const p = localCalendarISO().split('-').map(Number);
+    today = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
   }
   const iso = d => d.toISOString().slice(0,10);
   const back = n => { const d = new Date(today); d.setUTCDate(today.getUTCDate() - n); return iso(d); };
@@ -5987,8 +5988,8 @@ function coachBriefWeekRanges(todayISO){
     const parts = String(todayISO).slice(0,10).split('-').map(Number);
     today = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
   } else {
-    const now = new Date();
-    today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const p = localCalendarISO().split('-').map(Number);
+    today = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
   }
   const iso = d => d.toISOString().slice(0,10);
   const day = today.getUTCDay();
@@ -6657,6 +6658,12 @@ function xcPlanningRows(athletes, rawPlan){
       excluded.push({ athlete, reason:'no usable forecast' });
       return;
     }
+    // The XC probe stubs a forecast without distances. Only apply the display
+    // gate when the anchor and target distances are both known.
+    if(forecast.anchor && forecast.anchor.distM && forecast.distM && !forecastShown(forecast, athlete.sex)){
+      excluded.push({ athlete, reason:'forecast too far from their races' });
+      return;
+    }
     const gradeModel = roadGradeCourseEstimate(plan.segmentText, forecast.likely, plan.distanceM);
     const adjust = plan.courseAdjustmentSec;
     const likely = Math.max(1, forecast.likely + adjust);
@@ -6908,11 +6915,28 @@ let activityImportPreview = null;
 let teamCalendarState = { weekStart:'', athleteId:'all' };
 let sessionCheckInNewRequested = false;
 
+// Local calendar day as YYYY-MM-DD. Date-only strings stay as written.
+// Instants (a Date, or a timestamp) use the viewer's local calendar, never
+// the UTC date. A UTC date slice is tomorrow every US
+// evening (7:56pm Central on Dec 23 is already Dec 24 in UTC).
+// Genuine UTC timestamps (createdAt, submittedAt, deleted_at) must not be
+// passed through here when the instant itself is what you need to store.
+function localCalendarISO(value){
+  const d = (value instanceof Date) ? value : new Date(value == null || value === '' ? Date.now() : value);
+  if(isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
 function localIsoDate(value){
-  const raw = String(value || '');
+  if(value instanceof Date) return isNaN(value.getTime()) ? '' : localCalendarISO(value);
+  const raw = String(value == null ? '' : value).trim();
+  if(!raw) return '';
   if(/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const parsed = new Date(raw);
-  return isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0,10);
+  // Midnight UTC is how some stores serialize a calendar date. Keep that day.
+  // Any other instant uses the local calendar day.
+  const midnight = raw.match(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?Z$/);
+  if(midnight) return midnight[1];
+  return localCalendarISO(raw);
 }
 
 function isoDateAdd(dateISO, days){
@@ -6936,7 +6960,7 @@ function normalizeCheckIn(input){
     const number = Number(value);
     return isFinite(number) ? Math.max(1, Math.min(max, Math.round(number))) : null;
   };
-  const today = new Date().toISOString().slice(0,10);
+  const today = localCalendarISO();
   return {
     id:String(raw.id || raw.clientRef || `ci_${Date.now().toString(36)}`),
     clientRef:String(raw.clientRef || raw.client_ref || '').slice(0,180),
@@ -6962,7 +6986,7 @@ function normalizeSessionCheckIn(input){
   };
   const health=value=>['no','unsure','yes'].includes(String(value))?String(value):null;
   const concern=value=>['pain_injury','illness','both','other'].includes(String(value))?String(value):null;
-  const today=new Date().toISOString().slice(0,10);
+  const today=localCalendarISO();
   return {
     id:String(raw.id||raw.clientRef||raw.client_ref||`sci_${Date.now().toString(36)}`),
     clientRef:String(raw.clientRef||raw.client_ref||'').slice(0,180),
@@ -7030,7 +7054,7 @@ function mergeCoachMessages(localRows,remoteRows){
 }
 
 function buildOnlineCoachQueue({ athletes, checkIns, sessionCheckIns, workouts, racePlans, todayISO }){
-  const today = localIsoDate(todayISO) || new Date().toISOString().slice(0,10);
+  const today = localIsoDate(todayISO) || localCalendarISO();
   const athleteById = new Map();
   (athletes || []).forEach(athlete => {
     athleteById.set(String(athlete.id),athlete);
@@ -7045,7 +7069,7 @@ function buildOnlineCoachQueue({ athletes, checkIns, sessionCheckIns, workouts, 
       kind:'Athlete report',
       athleteId:athlete ? athlete.id : checkIn.athleteId,
       athleteName:athlete ? athlete.name : 'Athlete',
-      date:String(checkIn.submittedAt || checkIn.weekOf).slice(0,10),
+      date:localIsoDate(checkIn.submittedAt) || localIsoDate(checkIn.weekOf),
       title:'Weekly check-in to answer',
       detail:`Energy ${checkIn.energy || '—'}/5 · soreness ${checkIn.soreness || '—'}/5 · confidence ${checkIn.confidence || '—'}/5.`,
       checkInId:checkIn.id,
@@ -7161,7 +7185,7 @@ function seasonRacePlanKey(input,canonicalAthleteId){
 }
 
 function seasonBoardModel({athletes,racePlans,todayISO,horizonDays=84,athleteId='all'}){
-  const today=localIsoDate(todayISO)||new Date().toISOString().slice(0,10);
+  const today=localIsoDate(todayISO)||localCalendarISO();
   const end=isoDateAdd(today,Math.max(1,Number(horizonDays)||84));
   const athleteById=new Map();
   (athletes||[]).filter(Boolean).forEach(athlete=>{
@@ -7193,7 +7217,7 @@ function seasonBoardModel({athletes,racePlans,todayISO,horizonDays=84,athleteId=
 }
 
 function trainingResponseModel({athletes,workouts,checkIns,todayISO,weeks=6,athleteId='all'}){
-  const today=localIsoDate(todayISO)||new Date().toISOString().slice(0,10);
+  const today=localIsoDate(todayISO)||localCalendarISO();
   const currentWeek=mondayForIso(today);
   const count=Math.max(1,Math.min(12,Number(weeks)||6));
   const weekStarts=Array.from({length:count},(_,index)=>isoDateAdd(currentWeek,(index-count+1)*7));
@@ -7241,7 +7265,7 @@ function teamCalendarWorkoutKey(workout,index){
 }
 
 function teamCalendarModel({athletes,workouts,racePlans=[],weekStart,athleteId,todayISO}){
-  const today=localIsoDate(todayISO)||new Date().toISOString().slice(0,10);
+  const today=localIsoDate(todayISO)||localCalendarISO();
   const monday=mondayForIso(weekStart||today);
   const athleteById=new Map();
   (athletes||[]).filter(Boolean).forEach(athlete=>{
@@ -7308,7 +7332,7 @@ function openSeasonRacePlan(encodedPlanKey){
 }
 
 function setTeamCalendarWeek(offset){
-  const today=new Date().toISOString().slice(0,10);
+  const today=localCalendarISO();
   const base=teamCalendarState.weekStart||mondayForIso(today);
   teamCalendarState.weekStart=offset==='today'?mondayForIso(today):isoDateAdd(base,Number(offset||0)*7);
   renderOnlineCoach();
@@ -7491,7 +7515,7 @@ function athleteMessageInboxHTML(messages){
 }
 
 function teamCalendarHTML(athletes,workouts,racePlans=[]){
-  const today=new Date().toISOString().slice(0,10);
+  const today=localCalendarISO();
   if(!teamCalendarState.weekStart) teamCalendarState.weekStart=mondayForIso(today);
   if(teamCalendarState.athleteId!=='all'&&!(athletes||[]).some(row=>String(row.id)===String(teamCalendarState.athleteId))){
     teamCalendarState.athleteId='all';
@@ -7553,7 +7577,7 @@ function teamCalendarHTML(athletes,workouts,racePlans=[]){
 }
 
 function seasonBoardHTML(athletes,racePlans){
-  const today=new Date().toISOString().slice(0,10);
+  const today=localCalendarISO();
   const model=seasonBoardModel({athletes,racePlans,todayISO:today,horizonDays:84,athleteId:teamCalendarState.athleteId});
   if(!model.meets.length) return `<div class="brief-panel season-board"><div class="brief-panel-head"><div><p class="brief-panel-title">Races, next 12 weeks</p><p class="brief-source-note">None planned yet${teamCalendarState.athleteId==='all'?'.':' for this athlete.'}</p></div><button class="btn" onclick="goTo('xc',null)">Plan a race →</button></div></div>`;
   const month=date=>new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US',{month:'short',timeZone:'UTC'});
@@ -7571,7 +7595,7 @@ function seasonBoardHTML(athletes,racePlans){
 // Remembered so picking an athlete inside the table does not snap it shut.
 let onlineLedgerOpen=false;
 function trainingResponseLedgerHTML(athletes,workouts,checkIns){
-  const model=trainingResponseModel({athletes,workouts,checkIns,todayISO:new Date().toISOString().slice(0,10),weeks:6,athleteId:teamCalendarState.athleteId});
+  const model=trainingResponseModel({athletes,workouts,checkIns,todayISO:localCalendarISO(),weeks:6,athleteId:teamCalendarState.athleteId});
   const dateLabel=date=>new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
   if(!model.rows.length) return '';
   const headers=`<div class="response-ledger-head">Athlete</div>${model.weekStarts.map(week=>`<div class="response-ledger-head">Week of ${esc(dateLabel(week))}</div>`).join('')}`;
@@ -7601,12 +7625,12 @@ async function loadOnlineCoachState(force){
   onlineCoachState = { ...onlineCoachState,status:'loading',ownerId:sbUser.id,error:'' };
   if(currentScreen === 'online') renderOnlineCoach();
   try{
-    const since = isoDateAdd(new Date().toISOString().slice(0,10),-35);
+    const since = isoDateAdd(localCalendarISO(),-35);
     const [checkResult,sessionResult,workoutResult,raceResult,messageResult] = await Promise.all([
       sbClient.from('athlete_checkins').select('*').order('submitted_at',{ascending:false}),
       sbClient.from('athlete_session_checkins').select('*').order('pre_submitted_at',{ascending:false}),
       sbClient.from('workouts').select('*').gte('workout_date',since).is('deleted_at',null).order('workout_date',{ascending:false}),
-      sbClient.from('race_plans').select('*').gte('race_date',new Date().toISOString().slice(0,10)).order('race_date',{ascending:true}),
+      sbClient.from('race_plans').select('*').gte('race_date',localCalendarISO()).order('race_date',{ascending:true}),
       sbClient.from('coach_messages').select('*').order('updated_at',{ascending:false}).limit(100)
     ]);
     if(checkResult.error) throw checkResult.error;
@@ -7648,7 +7672,7 @@ function sessionCheckInFormHTML(sessionCheckIns){
     .sort((a,b)=>String(b.preSubmittedAt).localeCompare(String(a.preSubmittedAt)));
   const open=rows.find(item=>!item.postSubmittedAt);
   const latest=rows[0];
-  const today=new Date().toISOString().slice(0,10);
+  const today=localCalendarISO();
   const coachResponse=latest&&latest.coachResponse?`<div class="auth-feedback ok"><strong>Latest coach response</strong><br>${esc(latest.coachResponse)}</div>`:'';
   if(open){
     return `<div class="brief-panel session-checkin-card">
@@ -7709,7 +7733,7 @@ async function savePreWorkoutCheckIn(){
   const clientRef=`session:${A.id}:${now.toISOString()}:${Math.random().toString(36).slice(2,7)}`;
   const health=sessionRadioValue('preHealth');
   const item=normalizeSessionCheckIn({
-    id:clientRef,clientRef,athleteId:A.id,coachId,sessionDate:now.toISOString().slice(0,10),
+    id:clientRef,clientRef,athleteId:A.id,coachId,sessionDate:localCalendarISO(now),
     sleepQuality:sessionRadioValue('preSleep'),trainingReadiness:sessionRadioValue('preReadiness'),
     totalStress:sessionRadioValue('preStress'),preHealthStatus:health,
     preConcernType:health==='no'?null:(document.getElementById('preConcernType')||{}).value,
@@ -7860,7 +7884,7 @@ function renderOnlineCoach(){
     if(onlineCoachState.status==='idle'||onlineCoachState.ownerId!==sbUser.id) loadOnlineCoachState(false);
     return;
   }
-  const queue=buildOnlineCoachQueue({athletes:DB.athletes||[],checkIns:rows.checkIns,sessionCheckIns:rows.sessionCheckIns,workouts:rows.workouts,racePlans:rows.racePlans,todayISO:new Date().toISOString().slice(0,10)});
+  const queue=buildOnlineCoachQueue({athletes:DB.athletes||[],checkIns:rows.checkIns,sessionCheckIns:rows.sessionCheckIns,workouts:rows.workouts,racePlans:rows.racePlans,todayISO:localCalendarISO()});
   const kindLabel={'No completion':'Not logged','Completed entry':'Done','Imported activity':'Imported'};
   const queueHtml=queue.length?queue.map(item=>`
     <div class="queue-item"><span class="queue-kind">${esc(kindLabel[item.kind]||item.kind)}</span><div class="queue-copy"><strong>${esc(item.athleteName)} · ${esc(item.title)}</strong><span>${esc(item.detail)}${item.date?` · ${esc(item.date)}`:''}</span></div><button class="btn" onclick="openQueueItem('${esc(item.id)}','${esc(item.athleteId||'')}','${esc(item.checkInId||'')}')">${item.checkInId||item.sessionCheckInId?'Respond':'Review'} →</button></div>`).join('')
@@ -8050,7 +8074,7 @@ function renderPrograms(){
   const templateCards=templates.length?templates.map(template=>`
     <div class="brief-panel">
       <div class="brief-panel-head"><div><p class="brief-panel-title">${esc(template.name)}</p><p class="brief-source-note">${template.weeks} week${template.weeks===1?'':'s'} · ${template.sessions.length} workout${template.sessions.length===1?'':'s'}</p></div><button class="btn" onclick="editProgramTemplate('${esc(template.id)}')">Edit</button></div>
-      <label class="xc-label"><span>Monday it starts for ${esc(A?A.name:'the selected athlete')}</span><input id="pgStart_${esc(template.id)}" class="auth-input" type="date" value="${mondayForIso(new Date().toISOString().slice(0,10))}"></label>
+      <label class="xc-label"><span>Monday it starts for ${esc(A?A.name:'the selected athlete')}</span><input id="pgStart_${esc(template.id)}" class="auth-input" type="date" value="${mondayForIso(localCalendarISO())}"></label>
       <button class="btn btn-primary" onclick="assignProgramTemplate('${esc(template.id)}')" ${A?'':'disabled'}>Assign ${template.sessions.length} workout${template.sessions.length===1?'':'s'}${A?` to ${esc(A.name)}`:''}</button>
       <p class="brief-source-note" style="margin-top:.65rem">Assigning it again with the same start date updates those workouts. It won’t add copies.</p>
     </div>`).join(''):emptyStateCard('No saved programs yet','Write one on the left and save it. Then you can assign it to any athlete.','','');
@@ -8673,8 +8697,8 @@ function _daysSinceRace(raceDateISO){
   if(!raceDateISO) return null;
   const race = new Date(raceDateISO);
   if(isNaN(race.getTime())) return null;
-  const now = new Date();
-  const todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayParts = localCalendarISO().split('-').map(Number);
+  const todayUTC = Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]);
   const raceUTC = Date.UTC(race.getUTCFullYear(), race.getUTCMonth(), race.getUTCDate());
   return Math.round((todayUTC - raceUTC) / 86400000);
 }
@@ -10253,7 +10277,7 @@ function applyFitnessOverride(){
   if(!A || !ev || !t) return;
   if(!DIST[ev.value] || !parseTime(t.value || '')){ toast('Enter a valid time, e.g. 17:00'); return; }
   const all = _fitnessOverrides();
-  all[_fitnessOverrideKeyFor(A)] = { event: ev.value, time: t.value.trim(), setOn: new Date().toISOString().slice(0,10) };
+  all[_fitnessOverrideKeyFor(A)] = { event: ev.value, time: t.value.trim(), setOn: localCalendarISO() };
   localStorage.setItem(FITNESS_OVERRIDE_KEY, JSON.stringify(all));
   renderPaces();
   toast('Paces adjusted to coach-entered current fitness · PR unchanged');
@@ -11825,6 +11849,59 @@ function getEventDomain(distM){
   return { key: 'distance', ...EVENT_DOMAINS.distance };
 }
 
+// A forecast is too far to show when the target is two or more event domains
+// away from the anchor, or the distances differ by 4x or more. Adjacent events
+// (400m to 800m, 5K to 10K) still show. Observed PRs are never hidden.
+function forecastOutOfRange(anchorDistM, targetDistM){
+  const a = Number(anchorDistM), t = Number(targetDistM);
+  if(!(a > 0) || !(t > 0)) return true;
+  if(Math.abs(a - t) < 1) return false;
+  const ratio = Math.max(a, t) / Math.min(a, t);
+  if(ratio >= 4) return true;
+  return Math.abs(getEventDomain(t).order - getEventDomain(a).order) >= 2;
+}
+
+// Outdoor world records in seconds, used only as a display ceiling. A forecast
+// faster than the record is not shown. Distances without an entry are not
+// ceiling-checked here. Men's 800 is 1:40.91.
+const WORLD_RECORD_SEC = {
+  M: { 100:9.58, 200:19.19, 400:43.03, 800:100.91, 1500:206, 1609:223.13, 1609.34:223.13 },
+  F: { 100:10.49, 200:21.34, 400:47.60, 800:113.28 }
+};
+function fasterThanWorldRecord(distM, sec, sex){
+  if(!(sec > 0) || !(distM > 0)) return false;
+  const table = WORLD_RECORD_SEC[sex === 'F' ? 'F' : 'M'];
+  let best = null;
+  Object.keys(table).forEach(k => {
+    const d = Number(k);
+    if(Math.abs(d - distM) / Math.max(d, distM) < 0.02){
+      if(best == null || table[k] < best) best = table[k];
+    }
+  });
+  // 1600m has no record of its own. Mile pace is the ceiling.
+  if(best == null && distM > 1400 && distM < 1700 && table[1609]){
+    best = table[1609] * (distM / 1609.34);
+  }
+  if(!(best > 0)) return false;
+  return sec < best - 0.005;
+}
+function forecastShown(forecast, sex){
+  if(!forecast) return false;
+  if(forecast.isObserved) return true;
+  const anchorM = forecast.anchor && forecast.anchor.distM;
+  if(forecastOutOfRange(anchorM, forecast.distM)) return false;
+  if(fasterThanWorldRecord(forecast.distM, forecast.likely, sex)) return false;
+  return true;
+}
+function forecastReach(distances){
+  const ds = (distances || []).map(Number).filter(d => d > 0);
+  if(!ds.length) return { min: 100, max: 10000 };
+  const marks = [100,200,400,800,1500,1600,1609,3000,3200,3218,5000,8000,10000,21097,42195];
+  const reachable = marks.filter(mark => ds.some(d => !forecastOutOfRange(d, mark)));
+  const all = ds.concat(reachable);
+  return { min: Math.min.apply(null, all), max: Math.max.apply(null, all) };
+}
+
 // Equivalent-performance time ratios (Daniels' Running Formula tables, VDOT 50
 // reference row — ratios are nearly constant across the 40–65 VDOT range).
 // Used as a sanity nudge on the ensemble for long-distance predictions.
@@ -12182,11 +12259,12 @@ function buildPredictiveRaceTable(){
   const rows = forecastTargets()
     .map(t => raceForecastForTarget(A, t, { fixedAnchor: nearestAnchorForTarget(A, t.distM) }))
     .filter(Boolean)
-    // Coach feedback (Alex + Doug): don't surface far cross-domain forecasts
-    // (e.g. a 100m time for a distance runner). Real PRs always show.
+    // Don't surface forecasts far outside the athlete's event range, or any
+    // forecast faster than the world record. Real PRs always show.
     .filter(r => {
       if(r.isObserved) return true;
-      if(r.isExploratory) return false;                            // ≥3 event-domains away
+      if(!forecastShown(r, A.sex)) return false;
+      if(r.isExploratory) return false;                            // >=3 event-domains away
       if(A.raceDistanceM >= 1500 && r.distM <= 400) return false;  // no sprint rows for mid/distance primaries
       return true;
     });
@@ -12237,7 +12315,7 @@ function buildPredictiveRaceTable(){
       </table>
     </div>
     <p style="font-family:var(--font-mono);font-size:.625rem;color:var(--text-4);line-height:1.6;margin-top:.75rem">
-      Races far from anything they have run (like a 100m for a 5K runner) are left out because the guess would not be reliable. Forecasts are stronger for some events than others.
+      Races far from anything they have run (like a 100m for a 5K runner) are left out because the guess would not be reliable. A forecast faster than the world record is left out too. Forecasts are stronger for some events than others.
     </p>
     ${(() => { const f = rows.find(r => !r.isObserved); return f ? forecastProvenance(f) : ''; })()}`;
 }
@@ -13468,8 +13546,7 @@ function openGroupWorkoutForm(groupId){
   const group = result.groups.find(g => g.id === groupId);
   if(!group){ toast('That training group is no longer available', 'error'); return; }
   closeGroupWorkoutForm();
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const today = localCalendarISO();
   const overlay = document.createElement('div');
   overlay.id = 'groupWorkoutOverlay';
   overlay.className = 'upgrade-overlay';
@@ -14590,6 +14667,7 @@ function computeLineup(athletes, opts){
         if(ratio > 3.2) return;
         const f = raceForecastForTarget(a, { distM:ev.distM, label:ev.label }, { fixedAnchor: anchor });
         if(!f || !isFinite(f.likely) || f.isExploratory || f.confidence < 40) return;
+        if(!forecastShown(f, a.sex)) return;
         sec = f.likely; conf = f.confidence;
       }
       const bench = (LINEUP_BENCHMARK[sex] || LINEUP_BENCHMARK.M)[ev.distM];
@@ -15244,7 +15322,7 @@ function renderMeetResults(){
 const ARCHETYPES = [
   { key:'sprint',  name:'Marcus T.',  tag:'Pure Sprinter',     sex:'M',
     prs:{ '100m':'10.62', '200m':'21.40', '400m':'48.9' }, anchor:'200m', whatIf:'800m',
-    blurb:'All speed, no distance base. STRIDE can guess his 800m from his sprints, but it is less sure because the 800m is far from what he races. It is something to test, not a promise.' },
+    blurb:'All speed, no distance base. STRIDE estimates his 800m from the closest race on file. That is still a step past the sprints, so the number is a low-confidence guess, not a promise.' },
   { key:'half',    name:'Devin R.',   tag:'400 / 800 Hybrid',  sex:'M',
     prs:{ '400m':'49.4', '800m':'1:52.3' }, anchor:'800m', whatIf:'1600m',
     blurb:'Fast, and he can hold it. STRIDE uses his 400m and 800m to estimate a 1600m he has never raced.' },
@@ -15296,9 +15374,33 @@ const CURVE_SAMPLES = 64;
 // rejected: extrapolating a pure sprinter out to half-marathon pushes
 // strideEnsemble far outside its range, which both draws visible
 // model-switching kinks and claims more than the engine actually supports.
-function curveExtent(a){
-  const ds = Object.keys(a.prs).map(k => CURVE_DISTMAP[k]).filter(Boolean).concat(CURVE_DISTMAP[a.whatIf] || []);
+function curveExtent(a, includeTarget){
+  const ds = Object.keys(a.prs).map(k => CURVE_DISTMAP[k]).filter(Boolean);
+  if(includeTarget && CURVE_DISTMAP[a.whatIf]) ds.push(CURVE_DISTMAP[a.whatIf]);
   return { lo: Math.min(...ds) * .9, hi: Math.max(...ds) * 1.12 };
+}
+
+// Same display gate as the coach forecast table. The landing used to anchor
+// the sprinter on his 200m and print an 800m of 1:40.3 at 78% sure, faster
+// than the 1:40.91 world record. The nearest in-range race is the 400m, and
+// a forecast that is still out of range or faster than the record is withheld.
+function archetypeTargetRead(a){
+  const prList = Object.keys(a.prs).map(k => ({ event:k, distM:CURVE_DISTMAP[k], sec:parseTime(a.prs[k]) }))
+    .filter(p => p.distM && p.sec).sort((x,y)=>x.distM-y.distM);
+  const extra = {};
+  Object.keys(a.prs).forEach(k => { if(k !== a.anchor) extra[k] = a.prs[k]; });
+  const athlete = {
+    name:a.name, sex:a.sex,
+    raceDistance:a.anchor,
+    raceDistanceM:CURVE_DISTMAP[a.anchor] || (DIST && DIST[a.anchor]),
+    raceTime:a.prs[a.anchor],
+    additionalPRs:extra
+  };
+  const targetD = CURVE_DISTMAP[a.whatIf];
+  const anchor = nearestAnchorForTarget(athlete, targetD);
+  const forecast = anchor ? raceForecastForTarget(athlete, { distM:targetD, label:a.whatIf }, { fixedAnchor:anchor }) : null;
+  const shown = !!(forecast && forecastShown(forecast, a.sex));
+  return { prList, athlete, targetD, anchor, forecast, shown };
 }
 
 // Normalised geometry for one archetype: x/y in 0..1, ready to project into
@@ -15308,13 +15410,16 @@ function curveExtent(a){
 // the bottom third of the frame — and cross-athlete pace comparison is not
 // the argument this section makes.
 function curveSamples(a, band){
-  const prList = Object.keys(a.prs).map(k => ({ event:k, distM:CURVE_DISTMAP[k], sec:parseTime(a.prs[k]) }))
-    .filter(p => p.distM && p.sec).sort((x,y)=>x.distM-y.distM);
+  const read = archetypeTargetRead(a);
+  const prList = read.prList;
   if(!prList.length) return null;
-  const anc = prList.find(p => p.event === a.anchor) || prList[Math.floor(prList.length/2)];
-  const targetD = CURVE_DISTMAP[a.whatIf];
-  const fc = strideEnsemble(anc.distM, anc.sec, targetD, 1.0, {});
-  const ext = curveExtent(a);
+  const anc = (read.shown && read.forecast.anchor) ? read.forecast.anchor
+    : (prList.find(p => p.event === a.anchor) || prList[Math.floor(prList.length/2)]);
+  const targetD = read.targetD;
+  const shown = read.shown;
+  const targetSec = shown ? read.forecast.likely : null;
+  const targetConf = shown ? Math.round(read.forecast.confidence) : null;
+  const ext = curveExtent(a, shown);
   const lx = Math.log10(ext.lo), hx = Math.log10(ext.hi);
   const nx = d => (Math.log10(d) - lx) / (hx - lx);
 
@@ -15325,17 +15430,28 @@ function curveSamples(a, band){
     const d = Math.pow(10, lx + t*(hx-lx));
     raw.push({ t, spm: strideEnsemble(anc.distM, anc.sec, d, 1.0, {}).predSec / d });
   }
-  const spmAll = raw.map(r=>r.spm).concat(prList.map(p=>p.sec/p.distM), fc.predSec/targetD);
+  const spmAll = raw.map(r=>r.spm).concat(prList.map(p=>p.sec/p.distM));
+  if(shown) spmAll.push(targetSec/targetD);
   const bLo = Math.min(...spmAll) * .96, bHi = Math.max(...spmAll) * 1.04;
   const ny = spm => (spm - bLo) / (bHi - bLo);
   const pts = raw.map(r => ({ x: r.t, y: ny(r.spm) }));
+  const facts = shown ? rangeFacts(prList, targetD, a.whatIf) : {
+    range: `${distLabel(Math.min(...prList.map(p=>p.distM)))} – ${distLabel(Math.max(...prList.map(p=>p.distM)))}`,
+    logged: `${distLabel(Math.min(...prList.map(p=>p.distM)))} – ${distLabel(Math.max(...prList.map(p=>p.distM)))}`,
+    extrapolated: 'withheld',
+    rangeNote: `Modelled across {logged}. The ${a.whatIf} is too far from their logged marks to forecast.`
+  };
   return {
     pts,
     dots: prList.map(p => ({ x: nx(p.distM), y: ny(p.sec/p.distM), event: p.event, time: fmtT(p.sec) })),
-    target: { x: nx(targetD), y: ny(fc.predSec/targetD), label: a.whatIf, time: fmtT(fc.predSec),
-              conf: Math.round(fc.confidence != null ? fc.confidence : 0) },
+    target: shown
+      ? { x: nx(targetD), y: ny(targetSec/targetD), label: a.whatIf, time: fmtT(targetSec),
+          conf: targetConf, withheld: false, outOfRange: false,
+          anchorDistM: anc.distM }
+      : { x: nx(Math.max(...prList.map(p=>p.distM))), y: ny(prList[prList.length-1].sec/prList[prList.length-1].distM),
+          label: a.whatIf, time: '', conf: null, withheld: true, outOfRange: true, anchorDistM: anc.distM },
     name: a.name, tag: a.tag, blurb: a.blurb, sex: a.sex, prs: a.prs,
-    ...rangeFacts(prList, targetD, a.whatIf)
+    ...facts
   };
 }
 
@@ -15370,7 +15486,7 @@ function curveBand(){
     const prList = Object.keys(a.prs).map(k => ({ distM: CURVE_DISTMAP[k], sec: parseTime(a.prs[k]) })).filter(p=>p.distM&&p.sec);
     if(!prList.length) return;
     const anc = prList.find(p => p.distM === CURVE_DISTMAP[a.anchor]) || prList[Math.floor(prList.length/2)];
-    const ext = curveExtent(a), lx = Math.log10(ext.lo), hx = Math.log10(ext.hi);
+    const ext = curveExtent(a, true), lx = Math.log10(ext.lo), hx = Math.log10(ext.hi);
     for(let i=0;i<10;i++){
       const d = Math.pow(10, lx + (i/9)*(hx-lx));
       const spm = strideEnsemble(anc.distM, anc.sec, d, 1.0, {}).predSec / d;
@@ -15396,23 +15512,25 @@ function curvePath(pts, W, H, inset){
 }
 
 function archetypeCurveSVG(a){
-  const DISTMAP = { '100m':100,'200m':200,'400m':400,'800m':800,'1500m':1500,'1600m':1600,'Mile':1609.34,'3000m':3000,'3200m':3200,'5K':5000,'8K':8000,'10K':10000,'Half Marathon':21097.5,'Marathon':42195 };
-  const prList = Object.keys(a.prs).map(k => ({ event:k, distM:DISTMAP[k], sec:parseTime(a.prs[k]) })).filter(p => p.distM && p.sec).sort((x,y)=>x.distM-y.distM);
-  const anc = prList.find(p => p.event === a.anchor) || prList[Math.floor(prList.length/2)];
-  const targetD = DISTMAP[a.whatIf];
-  const fc = strideEnsemble(anc.distM, anc.sec, targetD, 1.0, {});
-  const targetSec = fc.predSec, targetConf = Math.round(fc.confidence != null ? fc.confidence : 0);
+  const read = archetypeTargetRead(a);
+  const prList = read.prList;
+  const anc = (read.shown && read.forecast.anchor) ? read.forecast.anchor
+    : (prList.find(p => p.event === a.anchor) || prList[Math.floor(prList.length/2)]);
+  const targetD = read.targetD;
+  const shown = read.shown;
+  const targetSec = shown ? read.forecast.likely : null;
+  const targetConf = shown ? Math.round(read.forecast.confidence) : null;
 
   const W=520, H=300, padL=58, padR=20, padT=22, padB=46;
   const cW=W-padL-padR, cH=H-padT-padB;
-  const curveMax = Math.max(targetD, ...prList.map(p=>p.distM));
-  const curveMin = Math.min(targetD, ...prList.map(p=>p.distM));
+  const curveMax = shown ? Math.max(targetD, ...prList.map(p=>p.distM)) : Math.max(...prList.map(p=>p.distM));
+  const curveMin = shown ? Math.min(targetD, ...prList.map(p=>p.distM)) : Math.min(...prList.map(p=>p.distM));
   const xMin=Math.log10(curveMin*0.85), xMax=Math.log10(curveMax*1.15);
   const xS = d => padL + ((Math.log10(d)-xMin)/(xMax-xMin))*cW;
 
   const curve=[];
   for(let d=curveMin*0.9; d<=curveMax*1.12; d*=1.06){ const s=strideEnsemble(anc.distM,anc.sec,d,1.0,{}).predSec; curve.push({d, spm:s/d}); }
-  const spmAll=[...curve.map(p=>p.spm), ...prList.map(p=>p.sec/p.distM), targetSec/targetD];
+  const spmAll=[...curve.map(p=>p.spm), ...prList.map(p=>p.sec/p.distM)].concat(shown ? [targetSec/targetD] : []);
   const yMin=Math.min(...spmAll)*0.94, yMax=Math.max(...spmAll)*1.06;
   const yS = s => padT + ((s-yMin)/(yMax-yMin))*cH;
 
@@ -15422,9 +15540,9 @@ function archetypeCurveSVG(a){
   const xlab={100:'100',200:'200',400:'400',800:'800',1600:'1.6K',3200:'3.2K',5000:'5K',10000:'10K',21097:'HM',42195:'Mar'};
   const fmtPaceMi = spm => { const t=spm*1609.34; const m=Math.floor(t/60), s=Math.round(t-m*60); return (s===60?(m+1)+':00':m+':'+(s<10?'0':'')+s); };
   const dots = prList.map(p=>`<circle cx="${xS(p.distM).toFixed(1)}" cy="${yS(p.sec/p.distM).toFixed(1)}" r="5" fill="#4ade80" stroke="#0B0D0F" stroke-width="2"><title>${esc(p.event)} — ${esc(fmtT(p.sec))} (real PR)</title></circle>`).join('');
-  const tx=xS(targetD), ty=yS(targetSec/targetD);
+  const tx=shown ? xS(targetD) : 0, ty=shown ? yS(targetSec/targetD) : 0;
   // Stash scale params so the hover-crosshair can recompute any distance live.
-  window._archChart = { W, H, padL, padR, padT, cH, cW, xMin, xMax, yMin, yMax, ancD:anc.distM, ancT:anc.sec, curveMin, curveMax };
+  window._archChart = { W, H, padL, padR, padT, cH, cW, xMin, xMax, yMin, yMax, ancD:anc.distM, ancT:anc.sec, curveMin, curveMax, sex:a.sex };
 
   return `<svg id="archSvg" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Forecast curve for ${esc(a.name)}" style="cursor:crosshair" onmousemove="archHover(event)" onmouseleave="archHoverHide()">
     <defs>
@@ -15439,9 +15557,9 @@ function archetypeCurveSVG(a){
     <path d="${area}" fill="url(#archFill)"/>
     <path d="${path}" fill="none" stroke="url(#archLine)" stroke-width="2.5" stroke-linecap="round"/>
     ${dots}
-    <line x1="${tx.toFixed(1)}" y1="${padT}" x2="${tx.toFixed(1)}" y2="${(padT+cH).toFixed(1)}" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3,3" opacity=".5"/>
-    <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="6.5" fill="#fbbf24" stroke="#0B0D0F" stroke-width="2"><title>${esc(a.whatIf)} — projected ${esc(fmtT(targetSec))} (${targetConf}% confidence)</title></circle>
-    <text x="${Math.min(tx, W-padR-4).toFixed(1)}" y="${Math.max(ty-12,14).toFixed(1)}" text-anchor="middle" fill="#fbbf24" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">${esc(a.whatIf)} ${esc(fmtT(targetSec))}</text>
+    ${shown ? `<line x1="${tx.toFixed(1)}" y1="${padT}" x2="${tx.toFixed(1)}" y2="${(padT+cH).toFixed(1)}" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3,3" opacity=".5"/>
+    <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="6.5" fill="#fbbf24" stroke="#0B0D0F" stroke-width="2"><title>${esc(a.whatIf)} projected ${esc(fmtT(targetSec))} (${targetConf}% confidence)</title></circle>
+    <text x="${Math.min(tx, W-padR-4).toFixed(1)}" y="${Math.max(ty-12,14).toFixed(1)}" text-anchor="middle" fill="#fbbf24" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">${esc(a.whatIf)} ${esc(fmtT(targetSec))}</text>` : ''}
     <g id="archCrossG" opacity="0" pointer-events="none">
       <line id="archCross" x1="0" y1="${padT}" x2="0" y2="${(padT+cH).toFixed(1)}" stroke="#F5F7FA" stroke-width="1" opacity=".4"/>
       <circle id="archCrossDot" cx="0" cy="0" r="4" fill="#F5F7FA"/>
@@ -15451,7 +15569,7 @@ function archetypeCurveSVG(a){
   <div class="arch-readout">
     <div class="arch-pill arch-pill-real"><span class="arch-dot" style="background:#4ade80"></span>${prList.length} race times</div>
     <div class="arch-pill arch-pill-fc"><span class="arch-dot" style="background:#ff6b35"></span>STRIDE forecast</div>
-    <div class="arch-pill arch-pill-wi"><span class="arch-dot" style="background:#fbbf24"></span>${esc(a.whatIf)}, never raced → <strong>${esc(fmtT(targetSec))}</strong> · ${targetConf}% sure</div>
+    <div class="arch-pill arch-pill-wi"><span class="arch-dot" style="background:#fbbf24"></span>${shown ? `${esc(a.whatIf)}, never raced → <strong>${esc(fmtT(targetSec))}</strong> · ${targetConf}% sure` : `${esc(a.whatIf)} is too far from these races to forecast`}</div>
     <div class="arch-pill" style="color:var(--text-3)">Move over the chart to read any distance</div>
   </div>`;
 }
@@ -15602,7 +15720,9 @@ function archHover(e){
   ln.setAttribute('x1',x.toFixed(1)); ln.setAttribute('x2',x.toFixed(1));
   dot.setAttribute('cx',x.toFixed(1)); dot.setAttribute('cy',y.toFixed(1));
   lbl.setAttribute('x', Math.max(42, Math.min(c.W-42, x)).toFixed(1));
-  lbl.textContent = distLabel(d)+'  '+fmtT(predSec);
+  const hide = (typeof forecastOutOfRange === 'function' && forecastOutOfRange(c.ancD, d))
+    || (typeof fasterThanWorldRecord === 'function' && fasterThanWorldRecord(d, predSec, c.sex));
+  lbl.textContent = hide ? distLabel(d)+'  too far to forecast' : distLabel(d)+'  '+fmtT(predSec);
   g.setAttribute('opacity','1');
 }
 function archHoverHide(){ const g=document.getElementById('archCrossG'); if(g) g.setAttribute('opacity','0'); }
@@ -15946,8 +16066,10 @@ function drawEngine(f){
   const opA = 1 - opB;
   const mk = (c, op) => {
     if(op <= .01) return '';
+    const dots = c.dots.map(p=>{ const q=e.proj(p); return `<circle class="eng-dot" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="6" opacity="${op.toFixed(2)}"/>`; }).join('');
+    if(!c.target || c.target.withheld) return dots;
     const tp = e.proj(c.target);
-    return c.dots.map(p=>{ const q=e.proj(p); return `<circle class="eng-dot" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="6" opacity="${op.toFixed(2)}"/>`; }).join('')
+    return dots
       + `<line class="eng-target-line" x1="${tp.x.toFixed(1)}" y1="${e.iy}" x2="${tp.x.toFixed(1)}" y2="${e.H-e.iy}" opacity="${(op*.45).toFixed(2)}"/>`
       + `<circle class="eng-dot-target" cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="7.5" opacity="${op.toFixed(2)}"/>`;
   };
@@ -15972,9 +16094,15 @@ function paintEnginePanel(c){
     p.querySelector('.eng-blurb').textContent = c.blurb;
     p.querySelector('.eng-prs').innerHTML = Object.keys(c.prs)
       .map(k => `<div class="eng-pr"><span>${esc(k)}</span><strong>${esc(c.prs[k])}</strong></div>`).join('');
-    p.querySelector('.eng-target-lbl').textContent = `Never raced · ${c.target.label}`;
-    p.querySelector('.eng-target-val').textContent = c.target.time;
-    p.querySelector('.eng-target-conf').textContent = `${c.target.conf}% confidence`;
+    if(c.target && c.target.withheld){
+      p.querySelector('.eng-target-lbl').textContent = `${c.target.label} not forecast`;
+      p.querySelector('.eng-target-val').textContent = 'Too far from their races';
+      p.querySelector('.eng-target-conf').textContent = '';
+    } else {
+      p.querySelector('.eng-target-lbl').textContent = `Never raced · ${c.target.label}`;
+      p.querySelector('.eng-target-val').textContent = c.target.time;
+      p.querySelector('.eng-target-conf').textContent = `${c.target.conf}% confidence`;
+    }
     p.querySelector('.eng-range').innerHTML = esc(c.rangeNote)
       .replace('{range}', `<b>${esc(c.range)}</b>`)
       .replace('{logged}', esc(c.logged));
@@ -16133,7 +16261,7 @@ function downloadRosterTemplate(){
   const cols = rosterTemplateColumns();
   const headers = cols.map(c => c.header);
   const exampleRows = [0, 1, 2].map(i => cols.map(c => c.example[i] || ''));
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = localCalendarISO();
   try {
     if(typeof XLSX !== 'undefined' && XLSX && XLSX.utils){
       const wb = XLSX.utils.book_new();
@@ -16399,7 +16527,7 @@ function _normDate(v){
   // Let Date try. Print the LOCAL components — Date parses text dates as
   // local midnight, so toISOString() shifted them a day back east of UTC.
   const d = new Date(s);
-  if(!isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  if(!isNaN(d)) return localCalendarISO(d);
   return '';
 }
 
@@ -16865,7 +16993,7 @@ function buildPreds(distM, sec, primary){
 
   return(families[primary]||[distM]).map(t => {
     const forecast = raceForecastForTarget(A, { distM: t, label: names[t] || labelForDistance(t) }, { fixedAnchor: nearestAnchorForTarget(A, t) });
-    if(!forecast) return '';
+    if(!forecast || !forecastShown(forecast, A && A.sex)) return '';
     const isObserved = forecast.isObserved;
     const anchor = forecast.anchor || { distM: distM, sec: sec, source: 'primary PR' };
     const predSec = forecast.likely;
@@ -17536,7 +17664,8 @@ function compareLeveledCard(picked){
 
   const rows = picked.map((a, i) => {
     const f = raceForecastForTarget(a, target, {});
-    return { a, i, f };
+    const shown = f && isFinite(f.likely) && forecastShown(f, a.sex);
+    return { a, i, f: shown ? f : null, withheld: Boolean(f && isFinite(f.likely) && !shown) };
   });
   const usable = rows.filter(r => r.f && isFinite(r.f.likely));
   const leader = usable.slice().sort((x,y) => x.f.likely - y.f.likely)[0];
@@ -17558,7 +17687,8 @@ function compareLeveledCard(picked){
       }).join('')
     : '';
 
-  const missing = rows.filter(r => !r.f || !isFinite(r.f.likely));
+  const missing = rows.filter(r => !r.f && !r.withheld);
+  const withheld = rows.filter(r => r.withheld);
 
   return `
     <div class="card">
@@ -17579,7 +17709,8 @@ function compareLeveledCard(picked){
           <tbody>${body}</tbody>
         </table>
       </div>` : `<p style="font-family:var(--font-mono);font-size:.75rem;color:var(--text-3)">None of the selected athletes have a race time to forecast from.</p>`}
-      ${missing.length ? `<p style="font-family:var(--font-mono);font-size:.6875rem;color:var(--yellow);margin-top:.875rem">No time on file for ${missing.map(r => esc(r.a.name)).join(', ')} — add a race result to include them.</p>` : ''}
+      ${missing.length ? `<p style="font-family:var(--font-mono);font-size:.6875rem;color:var(--yellow);margin-top:.875rem">No time on file for ${missing.map(r => esc(r.a.name)).join(', ')}. Add a race result to include them.</p>` : ''}
+      ${withheld.length ? `<p style="font-family:var(--font-mono);font-size:.6875rem;color:var(--yellow);margin-top:.875rem">No forecast for ${withheld.map(r => esc(r.a.name)).join(', ')}. That distance is too far from their races, or the estimate would be faster than the world record.</p>` : ''}
       <p style="font-family:var(--font-mono);font-size:.6875rem;color:var(--dim);line-height:1.6;margin-top:1rem">
         A real time is a race they have run. A forecast is STRIDE’s estimate from their closest race. The further apart the distances, the less sure it is.
       </p>
@@ -17978,18 +18109,25 @@ function buildPerformanceCurve(anchor, allPRs, rosterCurve){
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
 
-  // X axis: log10(distance in meters)
-  const maxLoggedDist = Math.max(...allPRs.map(p => p.distM), 10000);
-  const curveMaxDist = Math.min(Math.max(maxLoggedDist, 10000), 42195);
-  const xMin = Math.log10(80);
+  // X axis: log10(distance in meters). Stay inside the distances this
+  // athlete's races can actually forecast. A sprinter's curve used to run
+  // out to 10K and draw paces no sprint mark supports.
+  const reach = forecastReach(allPRs.map(p => p.distM));
+  const curveMinDist = reach.min;
+  const curveMaxDist = Math.min(reach.max, 42195);
+  const xMin = Math.log10(Math.max(80, curveMinDist * 0.9));
   const xMax = Math.log10(curveMaxDist * 1.1);
 
   // Y axis: pace in sec/meter (lower number = faster pace = higher on chart)
-  // Compute predicted pace for full range, plus actual paces for all PRs
+  // Compute predicted pace for the reachable range, plus actual paces for all PRs.
+  // Each point uses only anchors that are in range of that distance, so a
+  // 200m mark cannot pull the 800m line under the world record.
   const predictedPaces = [];
-  for(let d = 100; d <= curveMaxDist; d *= 1.05){
-    const predSec = consensusForecastAt(allPRs, d, A);
-    if(predSec) predictedPaces.push({ d: d, secPerM: predSec / d });
+  for(let d = curveMinDist; d <= curveMaxDist * 1.001; d *= 1.05){
+    const anchors = allPRs.filter(p => !forecastOutOfRange(p.distM, d));
+    if(!anchors.length) continue;
+    const predSec = consensusForecastAt(anchors, d, A);
+    if(predSec && !fasterThanWorldRecord(d, predSec, A && A.sex)) predictedPaces.push({ d: d, secPerM: predSec / d });
   }
   const actualPaces = allPRs.map(p => ({ d: p.distM, secPerM: p.sec / p.distM, event: p.event, sec: p.sec, raceDate: p.raceDate || null }));
 
@@ -18013,7 +18151,7 @@ function buildPerformanceCurve(anchor, allPRs, rosterCurve){
     : null;
 
   // X-axis ticks
-  const xTicks = [100, 200, 400, 800, 1600, 3200, 5000, 10000, 21097, 42195].filter(d => d <= curveMaxDist * 1.05);
+  const xTicks = [100, 200, 400, 800, 1600, 3200, 5000, 10000, 21097, 42195].filter(d => d >= curveMinDist * 0.85 && d <= curveMaxDist * 1.05);
   const xTickLabels = { 100:'100m', 200:'200m', 400:'400m', 800:'800m', 1600:'1600m', 3200:'3200m', 5000:'5K', 10000:'10K', 21097:'Half', 42195:'Mar' };
 
   // Y-axis: show pace in min/mile at a few levels

@@ -37,6 +37,7 @@ function extractConst(name){
 
 const source=[
   extractConst('ACTIVITY_EVIDENCE_SOURCES'),
+  extractFn('localCalendarISO'),
   extractFn('localIsoDate'),
   extractFn('workoutHasCompletion'),
   extractFn('workoutHasPrescription'),

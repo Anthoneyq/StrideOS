@@ -35,7 +35,7 @@ const NEEDED = [
   '_formulaTinmanCV', '_formulaPersonalK', '_memberPredict', '_memberLooErrors',
   '_adaptiveEnsembleWeights',
   '_ensembleWeights', 'strideEnsemble',
-  '_daysSinceRace', 'prFreshness', 'getEventDomain', 'getObservedRatio',
+  'localCalendarISO', '_daysSinceRace', 'prFreshness', 'getEventDomain', 'getObservedRatio',
   'sameDistanceM', 'forecastTargets', 'labelForDistance',
   'freshnessPenaltyFor', 'confidenceLabel', 'primaryPRForAthlete',
   'observedPRForTarget', 'collectAllPRs', 'personalFatigueExponent',
