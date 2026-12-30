@@ -263,6 +263,7 @@ const ttSrc = [
     `const sbClient = { rpc: async () => ({ data: { coach: { email: 'x@y.z' } }, error: null }) };`,
     `const sbUser = { id: 'coach-1' }; const toast = () => {};`,
     `const setTimeout = (fn) => {};`,
+    extractFn('localCalendarISO'),
     extractFn('exportMyData'),
     `return exportMyData;`
   ].join('\n');

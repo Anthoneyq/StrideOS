@@ -32,6 +32,7 @@ function extractFn(name){
 }
 
 const engine=new Function([
+  extractFn('localCalendarISO'),
   extractFn('localIsoDate'),
   extractFn('normalizeCoachMessage'),
   extractFn('mergeCoachMessages'),
@@ -116,7 +117,8 @@ async function runMarkRead(rpcResult){
     saves:0,toasts:[],renders:0,rpcCalls:[],
   };
   const harness=new Function('DB','saveDB','toast','renderOnlineCoach','onlineCoachState','onlineCoachRows','sbClient','decodeURIComponent',[
-    extractFn('localIsoDate'),
+    extractFn('localCalendarISO'),
+  extractFn('localIsoDate'),
     extractFn('normalizeCoachMessage'),
     extractFn('markCoachMessageRead').replace(/^function/,'async function'),
     'return markCoachMessageRead;'

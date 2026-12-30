@@ -127,6 +127,50 @@ probe('the Marathoner (target SHORTER than every PR) is not inverted', () => {
   assert(c.extrapolated === 'below', `expected extrapolated "below", got "${c.extrapolated}"`);
 });
 
+probe('the sample sprinter does not show an out-of-range or sub-world-record 800m', () => {
+  // Issue #4: Marcus T. (10.62 / 21.40 / 48.9) was shown 1:40.3 for 800m at
+  // 78% sure. The men's world record is 1:40.91. The landing must not print
+  // that time, and any 800m forecast it does show must be in range and slower
+  // than the record.
+  const i = ARCHETYPES.findIndex(a => a.key === 'sprint');
+  assert(i === 0, 'the sample sprinter is no longer the first demo athlete');
+  const a = ARCHETYPES[i];
+  assert(a.prs['100m'] === '10.62' && a.prs['200m'] === '21.40' && a.prs['400m'] === '48.9',
+    'sample sprinter marks changed; update this probe');
+  const svg = inVm('archetypeCurveSVG(ARCHETYPES[0])');
+  assert(!svg.includes('1:40.3'), 'landing chart still prints 1:40.3');
+  assert(!/1:40\.[0-8]/.test(svg), 'landing chart prints an 800m faster than 1:40.91');
+  const read = inVm('archetypeTargetRead(ARCHETYPES[0])');
+  const c = curveSet()[i];
+  const WR800 = 100.91;
+  if(read.shown){
+    assert(read.forecast.likely > WR800, `shown 800m ${read.forecast.likely}s is faster than the world record`);
+    assert(read.forecast.confidence < 75, `800m is still marked ${Math.round(read.forecast.confidence)}% sure`);
+    assert(!inVm(`forecastOutOfRange(${read.forecast.anchor.distM}, 800)`),
+      `800m is forecast from ${read.forecast.anchor.distM}m, which is out of range`);
+    assert(c.target && c.target.time && !c.target.withheld, 'curve target missing for a shown forecast');
+    const shownSec = inVm(`parseTime(${JSON.stringify(c.target.time)})`);
+    assert(shownSec > WR800, `curve target ${c.target.time} beats the 800m world record`);
+    assert(svg.includes(c.target.time), 'landing chart does not show the gated 800m time');
+  } else {
+    assert(!c.target || c.target.withheld || !c.target.time, 'withheld 800m still has a displayed time');
+    assert(!/800m[^<]{0,24}1:/.test(svg), 'withheld 800m still shows a time on the chart');
+  }
+  // A real sprinter with the same marks must not see a sub-record 800m either.
+  const athlete = {
+    name: a.name, sex: 'M', raceDistance: '200m', raceDistanceM: 200, raceTime: '21.40',
+    additionalPRs: { '100m': '10.62', '400m': '48.9' }
+  };
+  const forecast = inVm(`raceForecastForTarget(${JSON.stringify(athlete)}, { distM: 800, label: '800m' }, { fixedAnchor: nearestAnchorForTarget(${JSON.stringify(athlete)}, 800) })`);
+  const shown = inVm(`forecastShown(${JSON.stringify(forecast)}, 'M')`);
+  if(shown){
+    assert(forecast.likely > WR800, `product 800m forecast ${forecast.likely}s beats the world record`);
+    assert(!inVm(`forecastOutOfRange(${forecast.anchor.distM}, 800)`), 'product 800m forecast is out of range');
+  }
+  assert(inVm('fasterThanWorldRecord(800, 100.338, "M")'), '1:40.3 is not treated as faster than the world record');
+  assert(inVm('forecastOutOfRange(200, 800)'), 'a 200m to 800m forecast is not treated as out of range');
+});
+
 probe('a never-raced target is described as an extrapolation, not as supported', () => {
   curveSet().forEach((c, i) => {
     const a = ARCHETYPES[i];

@@ -88,6 +88,7 @@ try{
   const src = [
     extractConst('DIST'),
     extractFn('parseTime'),
+    extractFn('localCalendarISO'),
     extractFn('collectAllPRs'),
     extractFn('coachBriefDateState'),
     extractFn('coachBriefSignalRanges'),
