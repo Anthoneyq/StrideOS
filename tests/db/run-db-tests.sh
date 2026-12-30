@@ -60,3 +60,4 @@ done
 echo "Running database tests…"
 "${PSQL[@]}" -d stride_test -f tests/db/rls-trigger-tests.sql
 "${PSQL[@]}" -d stride_test -f tests/db/launch-security-tests.sql
+"${PSQL[@]}" -d stride_test -f tests/db/strava-tests.sql

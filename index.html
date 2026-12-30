@@ -3255,32 +3255,7 @@ function renderWorkouts(){
     return;
   }
 
-  // Strava status bar (only when integration is configured AND the
-  // athlete has a Supabase row).
-  let stravaBar = '';
-  if(cloudAthleteId && stravaConfigured()){
-    if(stravaCache.connected){
-      const lastSynced = stravaCache.lastSynced
-        ? new Date(stravaCache.lastSynced).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-        : '—';
-      stravaBar = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;background:rgba(252,76,2,.08);border:1px solid rgba(252,76,2,.3);border-radius:.5rem;padding:.625rem 1rem;margin-bottom:1rem;flex-wrap:wrap">
-          <div style="font-family:var(--font-mono);font-size:.75rem">
-            <strong style="color:#fc4c02">Strava connected</strong>
-            <span style="color:var(--text-3);margin-left:.5rem">last synced ${esc(lastSynced)}</span>
-          </div>
-          <button class="btn" style="font-size:.6875rem;padding:.3125rem .75rem" onclick="stravaSyncNow('${esc(cloudAthleteId)}')">Sync Now</button>
-        </div>`;
-    } else {
-      stravaBar = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;background:var(--bg-card);border:1px solid var(--border);border-radius:.5rem;padding:.625rem 1rem;margin-bottom:1rem;flex-wrap:wrap">
-          <div style="font-family:var(--font-mono);font-size:.75rem;color:var(--text-2)">
-            Auto-import workouts from <strong style="color:#fc4c02">Strava</strong>
-          </div>
-          <button class="btn btn-primary" style="font-size:.6875rem;padding:.3125rem .75rem;background:#fc4c02;border-color:#fc4c02" onclick="startStravaConnect('${esc(cloudAthleteId)}')">Connect Strava</button>
-        </div>`;
-    }
-  }
+  const stravaBar = stravaBarHTML(cloudAthleteId);
 
   const items = workoutCache.items;
   const activityInbox = activityReconciliationHTML();
@@ -3571,9 +3546,7 @@ async function saveWorkout(){
     avg_hr_bpm: num('wfAvgHr'),
     max_hr_bpm: num('wfMaxHr'),
     perceived_effort: num('wfRpe'),
-    coach_notes: athleteOnly ? null : (v('wfCoachNotes') || null),
-    athlete_notes: athleteOnly ? (v('wfCoachNotes') || null) : null,
-    source: athleteOnly ? 'athlete_entry' : 'coach_entry'
+    [athleteOnly ? 'athlete_notes' : 'coach_notes']: v('wfCoachNotes') || null
   };
 
   // Completion evidence on a linked plan is owned by the linked activity
@@ -3603,7 +3576,7 @@ async function saveWorkout(){
       if(error) throw error;
       toast('Workout updated');
     } else {
-      const { error } = await sbClient.from('workouts').insert(row);
+      const { error } = await sbClient.from('workouts').insert({ ...row, source: athleteOnly ? 'athlete_entry' : 'coach_entry' });
       if(error) throw error;
       toast('Workout logged');
     }
@@ -3647,11 +3620,10 @@ async function deleteWorkout(id){
 // ─────────────────────────────────────────────
 // STRAVA INTEGRATION (Phase 3)
 // ─────────────────────────────────────────────
-// Strava OAuth is a redirect-based flow. The Connect button sends the
-// athlete to Strava's authorize page with our client_id + a state
-// parameter that's the athlete's Supabase UUID. Strava sends them
-// back to our strava-oauth-callback Edge Function with ?code=, which
-// exchanges + stores tokens and triggers an initial activity sync.
+// begin_strava_link() gives a one-time token for this athlete and this signed-in
+// person. Strava returns to our server function, which hands the code back here
+// in the URL fragment. finishStravaConnect() then completes it with the session,
+// so nobody else can attach a Strava account to this athlete.
 
 let stravaCache = { athleteId: null, connected: false, lastSynced: null };
 
@@ -3680,81 +3652,128 @@ async function loadStravaStatus(athleteSupabaseId){
   }
 }
 
-function startStravaConnect(athleteSupabaseId){
-  if(!stravaConfigured()){
-    toast('Strava is not configured yet — ask the admin to set STRIDE_STRAVA.clientId');
-    return;
+function stravaBarHTML(athleteId){
+  if(!athleteId || !stravaConfigured()) return '';
+  const wrap = (text, buttons) => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;background:var(--bg-card);border:1px solid var(--border);border-radius:.5rem;padding:.75rem 1rem;margin-bottom:1rem;flex-wrap:wrap">
+      <p style="flex:1 1 16rem;font-size:.8125rem;line-height:1.5;color:var(--text-2)">${text}</p>
+      <div class="btn-row">${buttons}</div>
+    </div>`;
+  if(stravaCache.connected){
+    const synced = stravaCache.lastSynced
+      ? `Last synced ${new Date(stravaCache.lastSynced).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}.`
+      : 'No runs brought in yet.';
+    return wrap(`<strong style="color:var(--text)">Strava connected.</strong> ${esc(synced)}`,
+      `<button class="btn" onclick="stravaDisconnect('${esc(athleteId)}')">Disconnect</button>
+       <button class="btn btn-primary" onclick="stravaSyncNow('${esc(athleteId)}',this)">Sync now</button>`);
   }
-  if(!athleteSupabaseId){
-    toast('Athlete must be saved to the cloud first');
-    return;
+  const text = isAthleteOnly()
+    ? 'Bring in your runs from Strava. Your coach will see them too. Runs set to Only You stay private.'
+    : `Bring in ${esc(A.name)}’s runs from Strava. ${esc(A.name)} needs to sign in to Strava on this device.`;
+  return wrap(text, `<button class="btn" style="background:#fc5200;border-color:#fc5200;color:#fff" onclick="startStravaConnect('${esc(athleteId)}')">Connect with Strava</button>`);
+}
+
+async function startStravaConnect(athleteId){
+  if(!stravaConfigured() || !sbClient || !sbUser || !athleteId) return;
+  const { data: state, error } = await sbClient.rpc('begin_strava_link', { athlete_row_id: athleteId });
+  if(error || !state){
+    console.error('begin_strava_link failed', error);
+    return toast('Could not start the Strava connection. Try again.','error');
   }
   const cfg = window.STRIDE_STRAVA;
-  const url = `https://www.strava.com/oauth/authorize` +
-    `?client_id=${encodeURIComponent(cfg.clientId)}` +
-    `&redirect_uri=${encodeURIComponent(cfg.redirectUri)}` +
-    `&response_type=code` +
-    `&approval_prompt=auto` +
-    `&scope=${encodeURIComponent(cfg.scope)}` +
-    `&state=${encodeURIComponent(athleteSupabaseId)}`;
-  window.location.href = url;
+  window.location.href = 'https://www.strava.com/oauth/authorize?' + new URLSearchParams({
+    client_id: cfg.clientId,
+    redirect_uri: cfg.redirectUri,
+    response_type: 'code',
+    // Always show whose Strava account is about to be connected.
+    approval_prompt: 'force',
+    scope: cfg.scope,
+    state
+  });
 }
 
-async function stravaSyncNow(athleteSupabaseId){
-  if(!sbClient || !sbUser || !athleteSupabaseId) return;
-  toast('Syncing Strava activities...');
+async function callStrava(name, body){
+  const { data: { session } } = await sbClient.auth.getSession();
+  if(!session) throw new Error('Sign in, then try Strava again.');
+  const res = await fetch(`${STRIDE_SUPABASE_CONFIG.url}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${session.access_token}`,
+      'apikey': STRIDE_SUPABASE_CONFIG.anonKey
+    },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.error || 'Strava is not responding. Try again.');
+  return data;
+}
+
+async function reloadStravaAthlete(athleteId){
+  await loadStravaStatus(athleteId);
+  await loadWorkouts(athleteId);
+  invalidateCoachBriefWorkouts();
+  if(currentScreen === 'workouts') renderWorkouts();
+}
+
+function stravaImportedText(count){
+  return count ? `${count} new run${count===1?'':'s'} from Strava` : 'No new runs on Strava';
+}
+
+async function stravaSyncNow(athleteId, button){
+  if(!sbClient || !sbUser || !athleteId) return;
+  if(button){ button.disabled = true; button.textContent = 'Syncing…'; }
   try{
-    const { data: { session } } = await sbClient.auth.getSession();
-    const token = session ? session.access_token : null;
-    if(!token) throw new Error('Not signed in');
-    const res = await fetch(`${STRIDE_SUPABASE_CONFIG.url}/functions/v1/strava-sync-activities`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-        'apikey': STRIDE_SUPABASE_CONFIG.anonKey
-      },
-      body: JSON.stringify({ athlete_id: athleteSupabaseId })
-    });
-    if(!res.ok){
-      const errBody = await res.text();
-      throw new Error(errBody || `Sync failed (${res.status})`);
-    }
-    const data = await res.json();
-    toast(`Imported ${data.imported || 0} activities`);
-    await loadStravaStatus(athleteSupabaseId);
-    await loadWorkouts(athleteSupabaseId);
-    invalidateCoachBriefWorkouts();
-    renderWorkouts();
+    const { imported } = await callStrava('strava-sync-activities', { athlete_id: athleteId });
+    toast(stravaImportedText(imported));
   }catch(err){
     console.error('stravaSyncNow failed', err);
-    toast(err.message || 'Sync failed');
+    toast(err.message, 'error');
   }
+  await reloadStravaAthlete(athleteId);
 }
 
-// On page load, if URL has ?strava=connected we just came back from
-// the OAuth callback. Show a toast and refresh status.
+async function stravaDisconnect(athleteId){
+  if(!confirm('Disconnect Strava? New runs will stop coming in. Runs already in the log stay until you delete them.')) return;
+  try{
+    await callStrava('strava-sync-activities', { athlete_id: athleteId, action: 'disconnect' });
+    toast('Strava disconnected');
+  }catch(err){
+    console.error('stravaDisconnect failed', err);
+    toast(err.message, 'error');
+  }
+  await reloadStravaAthlete(athleteId);
+}
+
+// Back from Strava: #strava_code=… after approval, ?strava=denied after cancel.
 async function handleStravaReturn(){
-  const params = new URLSearchParams(window.location.search);
-  const stravaState = params.get('strava');
-  if(!stravaState) return;
-  history.replaceState(null, '', window.location.pathname);
-  if(stravaState === 'connected'){
-    toast('Strava connected — your activities will appear shortly.');
-    // Reload the active athlete's Strava state + workouts.
-    if(A){
-      const cloudAthleteId = await resolveAthleteCloudId(A);
-      if(cloudAthleteId){
-        await loadStravaStatus(cloudAthleteId);
-        await loadWorkouts(cloudAthleteId);
-        invalidateCoachBriefWorkouts();
-      }
-      refreshCurrentScreen();
+  if(new URLSearchParams(location.search).get('strava')){
+    history.replaceState(null, '', location.pathname);
+    return toast('Strava was not connected');
+  }
+  const values = new URLSearchParams(location.hash.slice(1));
+  const code = values.get('strava_code');
+  if(!code) return;
+  history.replaceState(null, '', location.pathname);
+  if(!sbClient || !sbUser) return toast('Sign in, then connect Strava again.','error');
+  toast('Bringing in runs from Strava…');
+  try{
+    const result = await callStrava('strava-oauth-callback', {
+      code, state: values.get('strava_state'), scope: values.get('strava_scope')
+    });
+    const athlete = DB.athletes.find(a => (a.supabaseId || a.id) === result.athlete_id);
+    if(athlete){
+      DB.activeAthleteId = athlete.id;
+      saveDB(DB);
+      refreshActiveAthlete();
+      updateChip();
+      goTo('workouts', null);
     }
-  } else if(stravaState === 'denied'){
-    toast('Strava connection cancelled.');
-  } else {
-    toast(`Strava error: ${stravaState}`);
+    await reloadStravaAthlete(result.athlete_id);
+    toast(result.warning || `Strava connected. ${stravaImportedText(result.imported)}.`, result.warning ? 'error' : undefined);
+  }catch(err){
+    console.error('Strava connect failed', err);
+    toast(err.message, 'error');
   }
 }
 
@@ -8202,7 +8221,7 @@ function openActivityImport(){
       <button class="upgrade-close" aria-label="Close" onclick="closeActivityImport()">×</button>
       <p class="upgrade-eyebrow">Activity import</p>
       <h2 class="upgrade-title" style="font-size:1.5rem">Import <em>${esc(A.name)}’s training</em></h2>
-      <p class="upgrade-sub">Direct Strava sync remains available above. For Garmin or Strava exports, choose the provider and the distance unit used in the file—STRIDE will not guess units.</p>
+      <p class="upgrade-sub">Choose where the file came from and the distance unit it uses.</p>
       <div class="xc-form">
         <label class="xc-label"><span>Export source</span><select id="aiProvider" class="auth-input"><option value="garmin_csv">Garmin CSV export</option><option value="strava_csv">Strava CSV export</option><option value="${isAthleteOnly()?'athlete_entry':'manual_import'}">Other CSV</option></select></label>
         <label class="xc-label"><span>Distance unit in file</span><select id="aiUnit" class="auth-input"><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
