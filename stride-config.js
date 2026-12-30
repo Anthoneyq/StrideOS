@@ -14,7 +14,7 @@ window.STRIDE_SUPABASE = {
 window.STRIDE_STRAVA = {
   clientId: null, // e.g. '123456'
   redirectUri: 'https://njadrabgodqpzpbgkkbs.supabase.co/functions/v1/strava-oauth-callback',
-  scope: 'read,activity:read_all',
+  scope: 'read,activity:read', // leaves out runs set to Only You
 };
 
 // Billing config for STRIDE OS Pro.
